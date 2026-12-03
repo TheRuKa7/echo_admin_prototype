@@ -82,11 +82,11 @@ export class ApprovalsComponent {
   onEsc(): void { this.deciding.set(null); }
 
   canDecide(a: ApprovalItem): boolean {
-    return this.store.can('approvals.decide') && a.requesterStaffId !== this.store.activeStaffId();
+    return this.store.can('approvals.decide') && !this.store.isOwnRequest(a);
   }
   decideTip(a: ApprovalItem): string {
     if (!this.store.can('approvals.decide')) return this.store.whyDenied('approvals.decide');
-    if (a.requesterStaffId === this.store.activeStaffId()) return 'Requester cannot self-approve';
+    if (this.store.isOwnRequest(a)) return 'Requester cannot self-approve (persona switch does not count)';
     return 'Review request';
   }
   openDecide(item: ApprovalItem, mode: 'approved' | 'rejected'): void { this.note = ''; this.deciding.set({ item, mode }); }

@@ -28,7 +28,7 @@ import { ALL_PERMISSION_META, ROLE_LABELS, ROLE_PERMISSIONS } from '../data/seed
                 <td><span class="st"><span class="dot dot-green"></span>{{ s.active ? 'Active' : 'Disabled' }}</span></td>
                 <td class="mono muted">{{ s.lastLogin.slice(5, 16).replace('T', ' ') }}</td>
                 <td class="r">
-                  <button class="btn btn-sm" (click)="store.activeStaffId.set(s.id)" [disabled]="store.activeStaffId() === s.id">
+                  <button class="btn btn-sm" (click)="store.actAs(s.id)" [disabled]="store.activeStaffId() === s.id">
                     {{ store.activeStaffId() === s.id ? 'Active' : 'Act as' }}
                   </button>
                 </td>

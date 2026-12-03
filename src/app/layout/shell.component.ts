@@ -1,7 +1,7 @@
-import { Component, HostListener, inject, signal } from '@angular/core';
+import { Component, HostListener, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { MockStoreService } from '../data/mock-store.service';
+import { MockStoreService, ReleaseMode } from '../data/mock-store.service';
 import { ROLE_LABELS } from '../data/seed';
 import { CommandPaletteComponent } from '../shared/command-palette.component';
 
@@ -27,7 +27,7 @@ interface NavGroup {
         </div>
 
         <nav class="sb-nav">
-          @for (g of groups; track g.label) {
+          @for (g of visibleGroups(); track g.label) {
             <div class="sb-group">
               <div class="sb-group-head">
                 <span>{{ g.label }}</span>
@@ -61,6 +61,13 @@ interface NavGroup {
           </div>
 
           <div class="tb-right">
+            <label class="acting-box" title="MVP hides support sessions, billing, retention, flags and analytics">
+              <span class="muted">Release</span>
+              <select class="sel tb-sel" [ngModel]="store.releaseMode()" (ngModelChange)="onRelease($event)">
+                <option value="mvp">MVP</option>
+                <option value="full">Full</option>
+              </select>
+            </label>
             <label class="acting-box" title="Switch simulated staff RBAC role">
               <span class="muted">Role</span>
               <select class="sel tb-sel" [ngModel]="store.activeStaffId()" (ngModelChange)="onSwitchStaff($event)">
@@ -198,8 +205,19 @@ export class ShellComponent {
   @HostListener('document:click')
   closeMenus(): void { this.acctOpen.set(false); }
 
+  readonly visibleGroups = computed(() =>
+    this.groups
+      .map((g) => ({ ...g, items: g.items.filter((it) => this.store.routeEnabled(it.path)) }))
+      .filter((g) => g.items.length)
+  );
+
+  onRelease(mode: ReleaseMode): void {
+    this.store.setReleaseMode(mode);
+    if (!this.store.routeEnabled(this.router.url)) this.router.navigateByUrl('/overview');
+  }
+
   onSwitchStaff(staffId: string): void {
-    this.store.activeStaffId.set(staffId);
+    this.store.actAs(staffId);
     const s = this.store.activeStaff();
     this.store.notify(`Acting as ${s.name} · ${ROLE_LABELS[s.role]}`);
   }

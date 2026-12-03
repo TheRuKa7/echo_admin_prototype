@@ -57,8 +57,19 @@ export const ALL_PERMISSION_META: { key: AdminPermission; label: string; group: 
   { key: 'analytics.read', label: 'View Phase 2 PostHog analytics', group: 'Phase 2' },
 ];
 
+/** Local calendar date `days` from today (YYYY-MM-DD), so IST dates don't shift by a day. */
 export function addDaysIso(days: number): string {
-  return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Whole calendar days from today to a YYYY-MM-DD date (0 = today, negative = past). */
+export function calendarDaysUntil(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const today = new Date();
+  const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  return Math.round((new Date(y, m - 1, d).getTime() - t0) / 86_400_000);
 }
 
 const SCALE_COMPANIES = [
@@ -215,7 +226,7 @@ export function createSeedState(): AdminState {
     const susp = idx % 19 === 0;
     const inc = planId === 'plan_moglix_ent' ? 10000 : planId.startsWith('plan_pi_p') || planId === 'plan_pi_monthly' ? 2000 : planId === 'plan_pi_uat' ? 200 : 100;
     const used = lowBal ? Math.round(inc * 0.88) : Math.round(inc * ((idx % 5) * 0.14 + 0.15));
-    const expDays = expSoon ? (idx % 5) + 1 : isTrial ? 12 + (idx % 14) : 25 + (idx % 60);
+    const expDays = susp ? -((idx % 5) + 2) : expSoon ? (idx % 5) + 1 : isTrial ? 12 + (idx % 14) : 25 + (idx % 60);
     return {
       id,
       name,
@@ -300,7 +311,7 @@ export function createSeedState(): AdminState {
 
   const scaleLots: CreditLot[] = scaleOrgs.map((o, idx) => {
     const rem = Math.max(0, o.minutesIncluded - o.minutesUsed);
-    const d = o.accessValidUntil ? Math.ceil((Date.parse(o.accessValidUntil + 'T23:59:59Z') - now) / 86_400_000) : 30;
+    const d = o.accessValidUntil ? calendarDaysUntil(o.accessValidUntil) : 30;
     return {
       id: `lot_sc_${idx}`,
       orgId: o.id,
@@ -310,7 +321,7 @@ export function createSeedState(): AdminState {
       minutesRemaining: rem,
       grantedAt: o.createdAt,
       expiresAt: o.accessValidUntil,
-      status: rem <= 0 ? 'consumed' : d <= 0 ? 'expired' : d <= 7 ? 'expiring_soon' : 'active',
+      status: rem <= 0 ? 'consumed' : d < 0 ? 'expired' : d <= 7 ? 'expiring_soon' : 'active',
     };
   });
 
@@ -345,8 +356,8 @@ export function createSeedState(): AdminState {
 
   // Add 2026-12 & 2026-11 billing rows for the scale orgs so Billing pagination tests nicely
   const scaleMonthly: MonthlyUsage[] = scaleOrgs.map((o, idx) => {
-    const rev = o.planId === 'plan_moglix_ent' ? 165000 : o.planId === 'plan_pi_monthly' || o.planId === 'plan_pi_phase1' ? 40000 : 0;
-    const paid = o.minutesUsed;
+    const rev = o.status === 'suspended' ? 0 : o.planId === 'plan_moglix_ent' ? 165000 : o.planId === 'plan_pi_monthly' || o.planId === 'plan_pi_phase1' ? 40000 : 0;
+    const paid = o.status === 'suspended' ? 0 : o.minutesUsed;
     const costBase = Math.round(paid * 3.4);
     return {
       orgId: o.id,
@@ -467,7 +478,7 @@ export function createSeedState(): AdminState {
           id: `aud_sc_${k}`,
           actor: k % 2 === 0 ? 'ananya@cognilix.ai' : 'meera@cognilix.ai',
           actorRole: (k % 2 === 0 ? 'support' : 'billing_ops') as StaffRole,
-          action: k % 3 === 0 ? 'org.access.extended' : k % 3 === 1 ? 'user.reinvite.forced' : 'org.plan.assigned',
+          action: k % 3 === 0 ? (o.status === 'suspended' ? 'org.access.expired' : 'org.access.extended') : k % 3 === 1 ? 'user.reinvite.forced' : 'org.plan.assigned',
           orgId: o.id,
           orgName: o.name,
           target: k % 3 === 0 ? o.accessValidUntil || '2027-01-31' : o.domains[0],

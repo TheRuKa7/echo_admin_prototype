@@ -14,7 +14,9 @@ import { MockStoreService } from '../data/mock-store.service';
       </div>
       <div class="head-actions">
         <a class="btn" routerLink="/orgs">Organizations</a>
-        <a class="btn btn-primary" routerLink="/sessions">Start session</a>
+        @if (store.routeEnabled('/sessions')) {
+          <a class="btn btn-primary" routerLink="/sessions">Start session</a>
+        }
       </div>
     </div>
 
@@ -34,11 +36,13 @@ import { MockStoreService } from '../data/mock-store.service';
         <div class="kpi-val">{{ store.fmtNum(paidMinutes30d()) }}m</div>
         <div class="kpi-sub">Deducted from org lots</div>
       </div>
+      @if (store.routeEnabled('/billing')) {
       <div class="kpi">
         <div class="kpi-label">Exempt usage cost</div>
         <div class="kpi-val">{{ store.fmtInr(exemptStats().cost) }}</div>
         <div class="kpi-sub">{{ store.fmtNum(exemptStats().mins) }}m internal/support</div>
       </div>
+      }
       <div class="kpi">
         <div class="kpi-label">Expiring ≤ 7d</div>
         <div class="kpi-val" [style.color]="expiringOrgsCount() ? 'var(--warn)' : ''">{{ expiringOrgsCount() }}</div>

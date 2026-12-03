@@ -87,7 +87,11 @@ export class BillingComponent {
     return r.costTelecomInr + r.costSttInr + r.costLlmInr + r.costTtsInr;
   }
   rowMargin(r: { revenueInr: number; costTelecomInr: number; costSttInr: number; costLlmInr: number; costTtsInr: number; exemptCostInr: number }): string {
-    if (!r.revenueInr) return '—';
+    if (!r.revenueInr) {
+      // Vendor cost already covers exempt calls for internal/POC orgs; don't add exempt twice.
+      const cost = this.rowCost(r);
+      return cost ? `−${this.store.fmtInr(cost)} (no revenue)` : '—';
+    }
     return Math.round(((r.revenueInr - this.rowCost(r) - r.exemptCostInr) / r.revenueInr) * 100) + '%';
   }
   totalMarginPct(): string {

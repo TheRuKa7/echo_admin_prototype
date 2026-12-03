@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './auth.guard';
+import { releaseGuard } from './release.guard';
 import { ShellComponent } from './layout/shell.component';
 import { AnalyticsComponent } from './pages/analytics.component';
 import { ApprovalsComponent } from './pages/approvals.component';
@@ -22,6 +23,7 @@ export const routes: Routes = [
     path: '',
     component: ShellComponent,
     canActivate: [authGuard],
+    canActivateChild: [releaseGuard],
     children: [
       { path: 'overview', component: OverviewComponent, title: 'Overview · Echo Admin' },
       { path: 'orgs', component: OrgsComponent, title: 'Organizations · Echo Admin' },

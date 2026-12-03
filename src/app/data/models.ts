@@ -181,6 +181,8 @@ export interface ApprovalItem {
   reason: string;
   requesterStaffId: string;
   requesterName: string;
+  /** Signed-in (SSO) identity behind the request, even when acting as another persona. */
+  requesterRealStaffId?: string;
   requestedAt: string;
   status: 'pending' | 'approved' | 'rejected';
   decidedByName?: string;

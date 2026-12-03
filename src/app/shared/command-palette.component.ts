@@ -82,7 +82,7 @@ export class CommandPaletteComponent {
   private readonly router = inject(Router);
   q = signal('');
 
-  readonly pages = [
+  readonly allPages = [
     { label: 'Overview', path: '/overview' },
     { label: 'Organizations', path: '/orgs' },
     { label: 'Users (Cross-Org)', path: '/users' },
@@ -96,6 +96,10 @@ export class CommandPaletteComponent {
     { label: 'Feature Flags (Phase 2)', path: '/flags' },
     { label: 'Product Analytics (Phase 2)', path: '/analytics' },
   ];
+
+  get pages() {
+    return this.allPages.filter((p) => this.store.routeEnabled(p.path));
+  }
 
   readonly matchedOrgs = computed(() => {
     const query = this.q().trim().toLowerCase();

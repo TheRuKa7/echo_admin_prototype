@@ -88,8 +88,7 @@ export class LoginComponent {
       return;
     }
     const staff = this.store.state().staff.find((s) => s.email.toLowerCase() === this.email.trim().toLowerCase());
-    if (staff) this.store.activeStaffId.set(staff.id);
-    this.store.signIn();
+    this.store.signIn(staff?.id);
     this.router.navigateByUrl('/overview');
   }
 }

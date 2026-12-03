@@ -14,9 +14,18 @@ import {
   StaffMember,
   SupportSession,
 } from './models';
-import { ROLE_LABELS, ROLE_PERMISSIONS, addDaysIso, createSeedState } from './seed';
+import { ROLE_LABELS, ROLE_PERMISSIONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
 
-const STORAGE_KEY = 'echo_admin_v2';
+const STORAGE_KEY = 'echo_admin_v3';
+const SSO_KEY = 'echo_admin_sso_staff';
+const RELEASE_KEY = 'echo_admin_release';
+
+export type ReleaseMode = 'mvp' | 'full';
+
+/** Routes shipped in the MVP release; everything else needs Full. */
+const MVP_ROUTES = new Set(['/overview', '/orgs', '/users', '/plans', '/approvals', '/audit', '/staff']);
+/** Org-detail tabs shipped in the MVP release. */
+const MVP_ORG_TABS = new Set(['overview', 'users', 'credits', 'sessions', 'settings']);
 const AUTH_KEY = 'echo_admin_auth_v1';
 
 export interface ToastMsg {
@@ -29,11 +38,14 @@ export interface ToastMsg {
 export class MockStoreService {
   readonly state = signal<AdminState>(this.loadState());
   readonly signedIn = signal<boolean>(localStorage.getItem(AUTH_KEY) === '1');
-  readonly activeStaffId = signal<string>('st_rushil');
+  /** SSO identity from login; never changes with the "Act as" demo persona. */
+  readonly signedInStaffId = signal<string>(localStorage.getItem(SSO_KEY) || 'st_rushil');
+  readonly activeStaffId = signal<string>(localStorage.getItem(SSO_KEY) || 'st_rushil');
   readonly darkMode = signal<boolean>(localStorage.getItem('echo_admin_dark') === '1');
   readonly toasts = signal<ToastMsg[]>([]);
   readonly tick = signal<number>(Date.now());
   readonly cmdkOpen = signal<boolean>(false);
+  readonly releaseMode = signal<ReleaseMode>(localStorage.getItem(RELEASE_KEY) === 'full' ? 'full' : 'mvp');
 
   readonly activeStaff = computed<StaffMember>(() => {
     const list = this.state().staff;
@@ -42,7 +54,7 @@ export class MockStoreService {
 
   readonly activeSession = computed<SupportSession | null>(() => {
     this.tick();
-    const s = this.state().sessions.find((x) => x.status === 'active');
+    const s = this.state().sessions.find((x) => x.status === 'active' && x.staffId === this.activeStaffId());
     return s && s.expiresAt > Date.now() ? s : null;
   });
 
@@ -111,16 +123,31 @@ export class MockStoreService {
     } catch {
       // ignore corrupted storage
     }
-    return createSeedState();
+    return this.freshSeed();
+  }
+
+  private freshSeed(): AdminState {
+    const st = createSeedState();
+    const desc = (a: string, b: string) => b.localeCompare(a);
+    return {
+      ...st,
+      audit: [...st.audit].sort((a, b) => desc(a.timestamp, b.timestamp)),
+      purgeJobs: [...st.purgeJobs].sort((a, b) => desc(a.runAt, b.runAt)),
+    };
   }
 
   resetDemo(): void {
-    this.state.set(createSeedState());
-    this.activeStaffId.set('st_rushil');
+    this.state.set(this.freshSeed());
+    this.activeStaffId.set(this.signedInStaffId());
     this.notify('Demo data restored');
   }
 
-  signIn(): void {
+  signIn(staffId?: string): void {
+    if (staffId) {
+      this.signedInStaffId.set(staffId);
+      this.activeStaffId.set(staffId);
+      localStorage.setItem(SSO_KEY, staffId);
+    }
     this.signedIn.set(true);
     localStorage.setItem(AUTH_KEY, '1');
   }
@@ -132,6 +159,36 @@ export class MockStoreService {
 
   can(perm: AdminPermission): boolean {
     return ROLE_PERMISSIONS[this.activeStaff().role].includes(perm);
+  }
+
+  /** Store-level permission check so writes are blocked even if a button is enabled by mistake. */
+  private guard(perm: AdminPermission): boolean {
+    if (this.can(perm)) return true;
+    this.notify(this.whyDenied(perm), 'err');
+    return false;
+  }
+
+  setReleaseMode(mode: ReleaseMode): void {
+    this.releaseMode.set(mode);
+    localStorage.setItem(RELEASE_KEY, mode);
+    this.notify(mode === 'mvp' ? 'MVP release: advanced modules hidden' : 'Full release: all modules on');
+  }
+
+  routeEnabled(path: string): boolean {
+    if (this.releaseMode() === 'full') return true;
+    return MVP_ROUTES.has('/' + path.replace(/^\//, '').split('/')[0]);
+  }
+
+  orgTabEnabled(key: string): boolean {
+    return this.releaseMode() === 'full' || MVP_ORG_TABS.has(key);
+  }
+
+  /** Demo persona switch; always audited against the SSO identity. */
+  actAs(staffId: string): void {
+    if (staffId === this.activeStaffId()) return;
+    this.activeStaffId.set(staffId);
+    const real = this.state().staff.find((s) => s.id === this.signedInStaffId());
+    this.pushAudit('staff.persona.switched', 'global', this.activeStaff().email, `Demo persona set by ${real?.email ?? 'unknown'}`);
   }
 
   isReadOnlyPiiMasked(): boolean {
@@ -162,9 +219,8 @@ export class MockStoreService {
 
   daysUntil(dateStr: string | null | undefined): number | null {
     if (!dateStr) return null;
-    const ts = Date.parse(dateStr + 'T23:59:59Z');
-    if (Number.isNaN(ts)) return null;
-    return Math.ceil((ts - Date.now()) / 86_400_000);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+    return calendarDaysUntil(dateStr);
   }
 
   isExpiringSoon(o: Org): boolean {
@@ -190,14 +246,25 @@ export class MockStoreService {
       });
   }
 
+  /** Lots that can still be spent: not expired by date. */
+  private liveLots(orgId: string): CreditLot[] {
+    return this.orgCreditLots(orgId).filter((l) => {
+      const d = this.daysUntil(l.expiresAt);
+      return l.status !== 'expired' && (d === null || d >= 0);
+    });
+  }
+
+  /** Balance is the sum of live credit lots, so lots and balance can't drift. */
   minutesRemaining(o: Org): number {
     if (o.type === 'internal') return 999999;
-    return Math.max(0, o.minutesIncluded - o.minutesUsed);
+    return this.liveLots(o.id).reduce((sum, l) => sum + Math.max(0, l.minutesRemaining), 0);
   }
 
   minutesPctLeft(o: Org): number {
-    if (o.type === 'internal' || !o.minutesIncluded) return 100;
-    return Math.max(0, Math.min(100, Math.round((this.minutesRemaining(o) / o.minutesIncluded) * 100)));
+    if (o.type === 'internal') return 100;
+    const total = this.liveLots(o.id).reduce((sum, l) => sum + l.minutesTotal, 0);
+    if (!total) return 0;
+    return Math.max(0, Math.min(100, Math.round((this.minutesRemaining(o) / total) * 100)));
   }
 
   fmtInr(n: number): string {
@@ -236,7 +303,8 @@ export class MockStoreService {
   }
 
   // --- Orgs ---
-  createOrg(input: { name: string; domain: string; type: OrgType; planId: string; ownerStaffId: string; accessValidUntil?: string | null }): Org {
+  createOrg(input: { name: string; domain: string; type: OrgType; planId: string; ownerStaffId: string; accessValidUntil?: string | null }): Org | null {
+    if (!this.guard('orgs.write')) return null;
     const plan = this.state().plans.find((p) => p.id === input.planId) || this.state().plans[0];
     const id = 'org_' + input.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 16) + '_' + Math.random().toString(36).slice(2, 5);
     const status: OrgStatus = input.type === 'trial' ? 'trial' : 'active';
@@ -315,6 +383,7 @@ export class MockStoreService {
   }
 
   extendOrgAccess(orgId: string, newDate: string, onExpiryAction: OnExpiryAction, reason: string): void {
+    if (!this.guard('orgs.write')) return;
     this.state.update((st) => ({
       ...st,
       orgs: st.orgs.map((o) =>
@@ -331,6 +400,7 @@ export class MockStoreService {
   }
 
   updateOrgSettings(orgId: string, patch: { domains?: string[]; ssoMode?: Org['ssoMode']; accountOwnerStaffId?: string; status?: OrgStatus }, reason: string): void {
+    if (!this.guard('orgs.write')) return;
     this.state.update((st) => ({
       ...st,
       orgs: st.orgs.map((o) => (o.id === orgId ? { ...o, ...patch } : o)),
@@ -341,6 +411,7 @@ export class MockStoreService {
 
   // --- Users ---
   updateUserRole(userId: string, role: CustomerRole, reason: string): void {
+    if (!this.guard('users.write')) return;
     const u = this.state().users.find((x) => x.id === userId);
     if (!u) return;
     this.state.update((st) => ({
@@ -352,6 +423,7 @@ export class MockStoreService {
   }
 
   toggleUserActive(userId: string, reason: string): void {
+    if (!this.guard('users.write')) return;
     const u = this.state().users.find((x) => x.id === userId);
     if (!u) return;
     const next = !u.active;
@@ -364,6 +436,7 @@ export class MockStoreService {
   }
 
   resetUserMfa(userId: string, reason: string): void {
+    if (!this.guard('users.write')) return;
     const u = this.state().users.find((x) => x.id === userId);
     if (!u) return;
     this.state.update((st) => ({
@@ -375,6 +448,7 @@ export class MockStoreService {
   }
 
   forceReinvite(userId: string): void {
+    if (!this.guard('users.write')) return;
     const u = this.state().users.find((x) => x.id === userId);
     if (!u) return;
     this.state.update((st) => ({
@@ -386,6 +460,16 @@ export class MockStoreService {
   }
 
   unlockLastAdmin(orgId: string, targetEmail: string, reason: string): void {
+    if (!this.guard('users.write')) return;
+    const members = this.state().users.filter((u) => u.orgId === orgId);
+    if (members.some((u) => u.active && u.role === 'org_owner')) {
+      this.notify('Org still has an active owner; unlock is only for locked-out orgs', 'err');
+      return;
+    }
+    if (!members.some((u) => u.email === targetEmail)) {
+      this.notify(`${targetEmail} is not a member of this org`, 'err');
+      return;
+    }
     this.state.update((st) => ({
       ...st,
       orgs: st.orgs.map((o) => (o.id === orgId ? { ...o, lastAdminUnlocked: true } : o)),
@@ -397,6 +481,7 @@ export class MockStoreService {
 
   // --- Plans & Credits ---
   savePlan(plan: Plan): void {
+    if (!this.guard('plans.write')) return;
     const exists = this.state().plans.some((p) => p.id === plan.id);
     this.state.update((st) => ({
       ...st,
@@ -407,6 +492,7 @@ export class MockStoreService {
   }
 
   assignPlanToOrg(orgId: string, planId: string, effective: 'now' | 'next_period', accessValidUntil: string | null, reason: string): void {
+    if (!this.guard('plans.write')) return;
     const plan = this.state().plans.find((p) => p.id === planId);
     if (!plan) return;
     const validDate = accessValidUntil ?? (plan.defaultTenureDays ? addDaysIso(plan.defaultTenureDays) : null);
@@ -432,7 +518,8 @@ export class MockStoreService {
               ...o,
               planId: plan.id,
               accessValidUntil: validDate ?? o.accessValidUntil,
-              minutesIncluded: effective === 'now' ? o.minutesIncluded + plan.includedMinutes : o.minutesIncluded,
+              minutesIncluded: effective === 'now' ? plan.includedMinutes : o.minutesIncluded,
+              minutesUsed: effective === 'now' ? 0 : o.minutesUsed,
               autoTopUp: plan.overagePolicy === 'allow',
             }
           : o
@@ -466,7 +553,8 @@ export class MockStoreService {
     minutes: number,
     expiresAt: string | null,
     reason: string
-  ): 'applied' | 'queued' {
+  ): 'applied' | 'queued' | 'denied' {
+    if (!this.guard('credits.write')) return 'denied';
     const me = this.activeStaff();
     const needsApproval = kind === 'clawback' || minutes > 1000;
     if (needsApproval) {
@@ -479,6 +567,7 @@ export class MockStoreService {
         reason,
         requesterStaffId: me.id,
         requesterName: me.name,
+        requesterRealStaffId: this.signedInStaffId(),
         requestedAt: new Date().toISOString(),
         status: 'pending' as const,
       };
@@ -523,7 +612,11 @@ export class MockStoreService {
   decideApproval(approvalId: string, decision: 'approved' | 'rejected', note: string): void {
     const apr = this.state().approvals.find((a) => a.id === approvalId);
     const me = this.activeStaff();
-    if (!apr || apr.status !== 'pending' || apr.requesterStaffId === me.id) return;
+    if (!apr || apr.status !== 'pending' || !this.guard('approvals.decide')) return;
+    if (this.isOwnRequest(apr)) {
+      this.notify('Four-eyes: you cannot decide a request you raised (under any persona)', 'err');
+      return;
+    }
 
     const delta = apr.kind === 'manual_grant' ? apr.minutes : -apr.minutes;
     const led: LedgerEntry | null =
@@ -568,15 +661,42 @@ export class MockStoreService {
               o.id === apr.orgId ? { ...o, minutesIncluded: Math.max(0, o.minutesIncluded + delta) } : o
             )
           : st.orgs,
-      creditLots: newLot ? [newLot, ...st.creditLots] : st.creditLots,
+      creditLots: newLot
+        ? [newLot, ...st.creditLots]
+        : decision === 'approved' && apr.kind === 'clawback'
+          ? this.consumeLots(st.creditLots, apr.orgId, apr.minutes)
+          : st.creditLots,
       ledger: led ? [led, ...st.ledger] : st.ledger,
     }));
     this.pushAudit(`credits.approval.${decision}`, apr.orgId, `${delta > 0 ? '+' : ''}${delta} min`, note || apr.reason);
     this.notify(`Request ${decision}`, decision === 'approved' ? 'ok' : 'warn');
   }
 
+  /** True when the approver (persona or SSO identity) raised the request. */
+  isOwnRequest(apr: { requesterStaffId: string; requesterRealStaffId?: string }): boolean {
+    const mine = new Set([this.activeStaffId(), this.signedInStaffId()]);
+    return mine.has(apr.requesterStaffId) || (!!apr.requesterRealStaffId && mine.has(apr.requesterRealStaffId));
+  }
+
+  /** Deduct minutes from live lots, earliest expiry first. */
+  private consumeLots(lots: CreditLot[], orgId: string, minutes: number): CreditLot[] {
+    let left = minutes;
+    const order = this.liveLots(orgId).map((l) => l.id);
+    const byId = new Map(lots.map((l) => [l.id, l]));
+    for (const id of order) {
+      if (left <= 0) break;
+      const l = byId.get(id)!;
+      const take = Math.min(left, l.minutesRemaining);
+      left -= take;
+      const rem = l.minutesRemaining - take;
+      byId.set(id, { ...l, minutesRemaining: rem, status: this.lotStatus(rem, l.expiresAt) });
+    }
+    return lots.map((l) => byId.get(l.id)!);
+  }
+
   // --- Retention ---
   updateRetention(policy: RetentionPolicy, reason: string): void {
+    if (!this.guard('retention.write')) return;
     const updated = { ...policy, updatedAt: new Date().toISOString().slice(0, 10), updatedBy: this.activeStaff().email };
     this.state.update((st) => ({
       ...st,
@@ -586,28 +706,53 @@ export class MockStoreService {
     this.notify('Retention policy saved');
   }
 
-  schedulePurge(orgId: string, previewCount: number): void {
+  /** Dry-run: artifacts older than each TTL. Demo volume model; prod would count rows past `createdAt + ttl`. */
+  previewPurge(orgId: string): { uploads: number; exports: number; recordings: number; transcripts: number; outputs: number; total: number } {
+    const pol = this.state().retentionPolicies.find((r) => r.orgId === orgId);
+    const org = this.state().orgs.find((o) => o.id === orgId);
+    if (!pol || !org) return { uploads: 0, exports: 0, recordings: 0, transcripts: 0, outputs: 0, total: 0 };
+    const ageDays = Math.max(0, -(this.daysUntil(org.createdAt) ?? 0));
+    const perDay = Math.max(1, Math.round(org.calls7d / 7));
+    const past = (ttl: number, ratio: number) => Math.round(Math.max(0, ageDays - ttl) * perDay * ratio);
+    const r = {
+      uploads: past(pol.uploadsDays, 0.05),
+      exports: past(pol.exportsDays, 0.03),
+      recordings: past(pol.recordingsDays, 1),
+      transcripts: past(pol.transcriptsDays, 1),
+      outputs: past(pol.callOutputsDays, 1),
+    };
+    return { ...r, total: r.uploads + r.exports + r.recordings + r.transcripts + r.outputs };
+  }
+
+  /** Queues a purge for the nightly run; nothing is deleted at click time. */
+  schedulePurge(orgId: string): void {
+    if (!this.guard('retention.write')) return;
     const pol = this.state().retentionPolicies.find((r) => r.orgId === orgId);
     const blocked = !!pol?.legalHold;
+    const p = this.previewPurge(orgId);
+    const runAt = new Date();
+    runAt.setDate(runAt.getDate() + 1);
+    runAt.setHours(2, 0, 0, 0);
     const job = {
       id: 'pj_' + Math.random().toString(36).slice(2, 8),
       orgId,
       orgName: this.orgName(orgId),
-      status: blocked ? ('blocked_legal_hold' as const) : ('completed' as const),
-      itemsDeleted: blocked ? 0 : previewCount,
+      status: blocked ? ('blocked_legal_hold' as const) : ('scheduled' as const),
+      itemsDeleted: 0,
       artifactsSummary: blocked
         ? 'Blocked by active Legal Hold'
-        : `${Math.round(previewCount * 0.4)} uploads, ${Math.round(previewCount * 0.35)} exports, ${Math.round(previewCount * 0.25)} recordings`,
+        : `${p.total} eligible: ${p.recordings} recordings, ${p.transcripts} transcripts, ${p.outputs} outputs, ${p.uploads} uploads, ${p.exports} exports`,
       scheduledBy: this.activeStaff().email,
-      runAt: new Date().toISOString(),
+      runAt: blocked ? new Date().toISOString() : runAt.toISOString(),
     };
     this.state.update((st) => ({ ...st, purgeJobs: [job, ...st.purgeJobs] }));
-    this.pushAudit(blocked ? 'retention.purge.blocked' : 'retention.purge.run', orgId, `${job.itemsDeleted} artifacts`, blocked ? 'Legal Hold active' : 'Manual purge triggered by staff');
-    this.notify(blocked ? 'Purge blocked by Legal Hold' : `Purged ${previewCount} artifacts`, blocked ? 'warn' : 'ok');
+    this.pushAudit(blocked ? 'retention.purge.blocked' : 'retention.purge.scheduled', orgId, `${p.total} artifacts`, blocked ? 'Legal Hold active' : 'Scheduled for nightly run');
+    this.notify(blocked ? 'Purge blocked by Legal Hold' : `Purge of ${p.total} artifacts scheduled for 02:00`, blocked ? 'warn' : 'ok');
   }
 
   // --- Support Sessions & Exempt Calling ---
-  startSupportSession(orgId: string, reason: string, durationMin: 15 | 30 | 60, notifyAdmins: boolean): SupportSession {
+  startSupportSession(orgId: string, reason: string, durationMin: 15 | 30 | 60, notifyAdmins: boolean): SupportSession | null {
+    if (!this.guard('sessions.start')) return null;
     const now = Date.now();
     const me = this.activeStaff();
     const sess: SupportSession = {
@@ -627,10 +772,10 @@ export class MockStoreService {
       ...st,
       sessions: [
         sess,
-        ...st.sessions.map((s) => (s.status === 'active' ? { ...s, status: 'ended' as const, endedAt: now } : s)),
+        ...st.sessions.map((s) => (s.status === 'active' && s.staffId === me.id ? { ...s, status: 'ended' as const, endedAt: now } : s)),
       ],
     }));
-    this.pushAudit('support_session.started', orgId, `${durationMin}m (notify=${notifyAdmins})`, reason, true);
+    this.pushAudit('support_session.started', orgId, `${durationMin}m (notify=${notifyAdmins})`, reason);
     this.notify(`Support session started for ${this.orgName(orgId)}`);
     return sess;
   }
@@ -648,6 +793,7 @@ export class MockStoreService {
   }
 
   createAgentInSession(orgId: string, name: string, template: string): void {
+    if (!this.guard('agents.build')) return;
     const me = this.activeStaff();
     const ag = {
       id: 'ag_' + Math.random().toString(36).slice(2, 8),
@@ -667,6 +813,11 @@ export class MockStoreService {
   runExemptTestCall(orgId: string, agentName: string, durationMin = 3): void {
     const active = this.activeSession();
     const me = this.activeStaff();
+    const org = this.state().orgs.find((o) => o.id === orgId);
+    if (org?.type !== 'internal' && (!active || active.orgId !== orgId)) {
+      this.notify('Exempt calls need your active support session on this org', 'err');
+      return;
+    }
     const costInr = Math.round(durationMin * 3.5);
     const led: LedgerEntry = {
       id: 'led_' + Math.random().toString(36).slice(2, 8),
@@ -692,6 +843,7 @@ export class MockStoreService {
   }
 
   updateFlag(key: string, patch: { enabled?: boolean; rolloutPct?: number; targetOrgIds?: string[] }): void {
+    if (!this.guard('flags.write')) return;
     const me = this.activeStaff();
     this.state.update((st) => ({
       ...st,

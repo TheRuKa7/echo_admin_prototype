@@ -1,4 +1,4 @@
-import { Component, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CustomerRole, OnExpiryAction, Org, RetentionPolicy } from '../data/models';
@@ -26,17 +26,19 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           <p>{{ o.domains.join(', ') }} · {{ o.ssoMode }} · Owner: {{ store.staffName(o.accountOwnerStaffId) }}</p>
         </div>
         <div class="head-actions">
+          @if (store.routeEnabled('/sessions')) {
           <button
             class="btn btn-primary"
             [disabled]="!store.can('sessions.start')"
             [title]="store.can('sessions.start') ? 'Start timed support session' : store.whyDenied('sessions.start')"
             (click)="openSessionModal()"
           >Start support session</button>
+          }
         </div>
       </div>
 
       <div class="tabs">
-        @for (t of tabs; track t.key) {
+        @for (t of visibleTabs(); track t.key) {
           <button class="tab-btn" [class.active]="tab() === t.key" (click)="tab.set(t.key)">{{ t.label }}</button>
         }
       </div>
@@ -94,7 +96,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         @if (activeOwnersCount() <= 1 && o.type !== 'internal') {
           <div class="callout callout-warn" style="margin-bottom:12px">
             <span>Only <b>{{ activeOwnersCount() }}</b> active Org Owner — staff can rescue via <b>Unlock last admin</b>.</span>
-            <button class="btn btn-sm" [disabled]="!store.can('users.write')" (click)="openUnlockAdmin()">Unlock last admin</button>
+            <button class="btn btn-sm" [disabled]="!store.can('users.write') || activeOwnersCount() > 0" [title]="activeOwnersCount() > 0 ? 'Org still has an active owner' : 'Restore owner access'" (click)="openUnlockAdmin()">Unlock last admin</button>
           </div>
         }
         <div class="toolbar">
@@ -322,7 +324,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             </div>
           }
           <div style="display:flex; gap:8px; justify-content:flex-end">
-            <button class="btn" (click)="purgePreview.set(47)">Preview purge</button>
+            <button class="btn" (click)="purgePreview.set(store.previewPurge(o.id).total)">Preview purge</button>
             <button class="btn btn-primary" [disabled]="!store.can('retention.write')" (click)="saveRetention()">Save policy</button>
           </div>
         </div>
@@ -576,6 +578,8 @@ export class OrgDetailComponent {
     { key: 'settings', label: 'Settings' },
   ];
 
+  readonly visibleTabs = computed(() => this.tabs.filter((t) => this.store.orgTabEnabled(t.key)));
+
   orgId = signal('');
   tab = signal<OrgTab>('overview');
   modal = signal<'assignPlan' | 'extendAccess' | 'credits' | 'unlock' | 'session' | 'lifecycle' | null>(null);
@@ -627,6 +631,9 @@ export class OrgDetailComponent {
   );
 
   constructor() {
+    effect(() => {
+      if (!this.store.orgTabEnabled(this.tab())) this.tab.set('overview');
+    });
     this.route.paramMap.subscribe((pm) => {
       const id = pm.get('id') || '';
       this.orgId.set(id);
@@ -744,7 +751,7 @@ export class OrgDetailComponent {
     this.store.updateRetention(cur, 'Updated retention TTLs');
   }
   runPurge(orgId: string): void {
-    this.store.schedulePurge(orgId, this.purgePreview() || 47);
+    this.store.schedulePurge(orgId);
     this.purgePreview.set(null);
   }
 
