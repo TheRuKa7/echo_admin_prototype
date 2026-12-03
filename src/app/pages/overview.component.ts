@@ -89,7 +89,7 @@ import { MockStoreService } from '../data/mock-store.service';
                   <td class="mono muted">{{ a.timestamp.slice(0, 16).replace('T', ' ') }}</td>
                   <td>{{ store.maskEmail(a.actor) }}</td>
                   <td><a [routerLink]="a.orgId === 'global' ? '/audit' : ['/orgs', a.orgId]">{{ a.orgName }}</a></td>
-                  <td><span class="mono">{{ a.action }}</span></td>
+                  <td><span class="mono" style="word-break: break-word">{{ a.action }}</span></td>
                 </tr>
               }
             </tbody>

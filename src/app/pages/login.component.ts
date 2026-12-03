@@ -49,10 +49,10 @@ import { MockStoreService } from '../data/mock-store.service';
     </div>
   `,
   styles: [`
-    .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--ds-surface-sunken); }
-    .login-card { width: 100%; max-width: 420px; padding: 26px; display: grid; gap: 10px; }
-    .brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-    .logo-dot { width: 32px; height: 32px; border-radius: 8px; background: var(--admin-accent); color: var(--admin-accent-ink); font-weight: 800; display: grid; place-items: center; font-size: 16px; }
+    .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--ds-surface-sunken); }
+    .login-card { width: 100%; max-width: 420px; padding: 24px; display: grid; gap: 10px; }
+    .brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+    .logo-dot { width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; background: var(--admin-accent); color: var(--admin-accent-ink); font-weight: 800; display: grid; place-items: center; font-size: 16px; }
     .title { font-weight: 700; font-size: 15px; }
     .sub { font-size: 12px; color: var(--ds-text-muted); }
     .brand-row .pill { margin-left: auto; }

@@ -108,7 +108,7 @@ interface NavGroup {
     .app-wrap { display: flex; min-height: 100vh; background: var(--ds-bg); }
     .sidebar { width: 236px; flex-shrink: 0; background: var(--ds-sidebar); border-right: 1px solid var(--ds-border); display: flex; flex-direction: column; padding: 14px 10px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
     .sb-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; border-bottom: 1px solid var(--ds-border); margin-bottom: 10px; }
-    .logo-dot { width: 28px; height: 28px; border-radius: 7px; background: var(--admin-accent); color: var(--admin-accent-ink); font-weight: 800; display: grid; place-items: center; font-size: 14px; }
+    .logo-dot { width: 28px; height: 28px; flex-shrink: 0; border-radius: 7px; background: var(--admin-accent); color: var(--admin-accent-ink); font-weight: 800; display: grid; place-items: center; font-size: 14px; }
     .sb-name { font-weight: 700; font-size: 14px; }
     .sb-sub { font-size: 11px; color: var(--ds-text-muted); }
     .sb-nav { display: grid; gap: 14px; flex: 1; align-content: start; }
