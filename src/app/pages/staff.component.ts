@@ -9,27 +9,27 @@ import { ALL_PERMISSION_META, ROLE_LABELS, ROLE_PERMISSIONS } from '../data/seed
   template: `
     <div class="page-head">
       <div>
-        <h1>Staff Roster & Internal RBAC Matrix</h1>
-        <p>Cognilix internal staff roles kept strictly separate from customer workspace RBAC roles.</p>
+        <h1>Staff & Roles</h1>
+        <p>Cognilix internal staff RBAC matrix (isolated from customer workspace permissions).</p>
       </div>
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <div class="card-head"><h3>Cognilix Staff Accounts ({{ store.state().staff.length }})</h3></div>
+      <div class="card-head"><h3>Staff Accounts ({{ store.state().staff.length }})</h3></div>
       <div class="scroll-x">
         <table class="tbl">
-          <thead><tr><th>Name</th><th>Email</th><th>Staff Role</th><th>Status</th><th>Last Login</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last Login</th><th></th></tr></thead>
           <tbody>
             @for (s of store.state().staff; track s.id) {
               <tr>
                 <td><b>{{ s.name }}</b></td>
                 <td class="mono">{{ store.maskEmail(s.email) }}</td>
                 <td><span class="pill pill-indigo">{{ roleLabels[s.role] }}</span></td>
-                <td><span class="pill pill-green">{{ s.active ? 'Active' : 'Disabled' }}</span></td>
-                <td class="mono muted">{{ s.lastLogin.slice(0, 16).replace('T', ' ') }}</td>
+                <td><span class="st"><span class="dot dot-green"></span>{{ s.active ? 'Active' : 'Disabled' }}</span></td>
+                <td class="mono muted">{{ s.lastLogin.slice(5, 16).replace('T', ' ') }}</td>
                 <td class="r">
                   <button class="btn btn-sm" (click)="store.activeStaffId.set(s.id)" [disabled]="store.activeStaffId() === s.id">
-                    {{ store.activeStaffId() === s.id ? 'Current actor' : 'Act as' }}
+                    {{ store.activeStaffId() === s.id ? 'Active' : 'Act as' }}
                   </button>
                 </td>
               </tr>
@@ -40,7 +40,7 @@ import { ALL_PERMISSION_META, ROLE_LABELS, ROLE_PERMISSIONS } from '../data/seed
     </div>
 
     <div class="card">
-      <div class="card-head"><h3>Staff Role × Permission Matrix</h3></div>
+      <div class="card-head"><h3>Permission Matrix</h3></div>
       <div class="scroll-x">
         <table class="tbl">
           <thead>
@@ -58,11 +58,8 @@ import { ALL_PERMISSION_META, ROLE_LABELS, ROLE_PERMISSIONS } from '../data/seed
                 </td>
                 @for (r of roleKeys; track r) {
                   <td>
-                    @if (hasPerm(r, p.key)) {
-                      <span class="pill pill-green">Yes</span>
-                    } @else {
-                      <span class="muted">—</span>
-                    }
+                    @if (hasPerm(r, p.key)) { <span class="dot dot-green" title="Allowed"></span> }
+                    @else { <span class="muted">—</span> }
                   </td>
                 }
               </tr>

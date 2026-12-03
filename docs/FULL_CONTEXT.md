@@ -60,12 +60,13 @@
 
 ## 3. Complete Domain & Data Model
 
-All 13 core collections modeled in `src/app/data/models.ts` and seeded in `src/app/data/seed.ts` (persisted in demo under `localStorage['echo_admin_v1']`):
+All 14 core collections modeled in `src/app/data/models.ts` and seeded at enterprise scale in `src/app/data/seed.ts` (65 organizations including Moglix, PI Industries, Cognilix Internal, Acme Logistics, Zenith Pharma; 140 user memberships; persisted in demo under `localStorage['echo_admin_v2']`):
 
 | Entity | Key Fields | Purpose / Constraints |
 | :--- | :--- | :--- |
-| **`Org`** | `id`, `name`, `domains[]`, `type` (`customer`\|`internal`\|`trial`), `status` (`active`\|`trial`\|`suspended`\|`closed`), `ssoMode`, `planId`, `accountOwnerStaffId`, `minutesIncluded`, `minutesUsed`, `autoTopUp`, `perCampaignCapMin`, `perTeamCapMin`, `overageBlocksUsed`, `calls7d`, `failureRate7d`, `lastAdminUnlocked` | Seeded orgs: `org_moglix`, `org_pi`, `org_cognilix` (`internal`), `org_acme` (`trial`, low balance `14%`, single owner), `org_zenith` (`suspended`, Legal Hold active). |
-| **`Plan`** | `id`, `name`, `currency`, `period` (`1_week`\|`4_weeks`\|`monthly`\|`unlimited`), `includedMinutes`, `priceInr`, `overagePolicy` (`block`\|`allow`\|`exempt`), `blockSizeMinutes`, `blockPriceInr`, `blockCapPerPeriod`, `warnThresholdPct1`, `warnThresholdPct2` | Seeded plans: `Trial` (100m), `PI UAT` (200m), `PI Phase 1` (2,000m / ₹40k), `PI Monthly` (2,000m + 1,000m blocks @ ₹18k cap 2), `Moglix Enterprise` (10,000m + 2,500m blocks @ ₹42k), `Internal Unlimited (Exempt)`. |
+| **`Org`** | `id`, `name`, `domains[]`, `type` (`customer`\|`internal`\|`trial`), `status` (`active`\|`trial`\|`suspended`\|`closed`), `ssoMode`, `planId`, `accountOwnerStaffId`, `accessValidUntil` (`YYYY-MM-DD\|null`), `onExpiryAction` (`block_dial`\|`suspend_workspace`\|`auto_renew`), `minutesIncluded`, `minutesUsed`, `autoTopUp`, `calls7d`, `failureRate7d`, `lastAdminUnlocked` | Core tenants (`org_moglix`, `org_pi`, `org_cognilix`, `org_acme` expiring in 3d, `org_zenith` expired & suspended) + 60 realistic customer/trial orgs for scale testing. |
+| **`Plan`** | `id`, `name`, `currency`, `period`, `defaultTenureDays`, `creditExpiryRule` (`end_of_period`\|`rollover_30d`\|`never`), `includedMinutes`, `priceInr`, `overagePolicy` (`block`\|`allow`\|`exempt`), `blockSizeMinutes`, `blockPriceInr`, `blockCapPerPeriod`, `warnThresholdPct1`, `warnThresholdPct2` | Commercial packages (`Trial` 7d, `PI UAT` 7d, `PI Phase 1` 28d, `PI Monthly` 30d, `Moglix Enterprise` 30d + rollover, `Internal Unlimited`). |
+| **`CreditLot`** | `id`, `orgId`, `source` (`plan`\|`grant`\|`overage`), `label`, `minutesTotal`, `minutesRemaining`, `grantedAt`, `expiresAt`, `status` (`active`\|`expiring_soon`\|`expired`\|`consumed`) | Time-bound minute pools consumed FIFO (earliest expiry first); shown on `Org -> Plan & credits`. |
 | **`CustomerUser`** | `id`, `name`, `email`, `orgId`, `role` (7 Echo presets), `scope` (`'all'` or group/agent), `viewPii`, `active`, `mfaEnabled`, `invitePending`, `lastActive` | 20 seeded memberships including multi-org consultant (`aarav.bose@partnerops.in` in Moglix + PI) and single-owner `org_acme` to test Last Admin recovery. |
 | **`LedgerEntry`** | `id`, `orgId`, `kind` (`plan_grant`\|`usage`\|`overage_block`\|`manual_grant`\|`clawback`\|`exempt_usage`), `minutesDelta`, `exemptMinutes`, `amountInr`, `internalCostInr`, `actor`, `reason`, `timestamp` | Append-only financial truth. `exempt_usage` always records `minutesDelta = 0`, `exemptMinutes > 0`, and `internalCostInr > 0`. |
 | **`MonthlyUsage`** | `orgId`, `month`, `paidMinutes`, `revenueInr`, `costTelecomInr`, `costSttInr`, `costLlmInr`, `costTtsInr`, `exemptMinutes`, `exemptCostInr`, `overageBlocks` | 6-month rollup (2026-07 to 2026-12) powering Org Billing charts and cross-org margin CSV exports. |
@@ -149,10 +150,13 @@ All source code lives in `C:\rushilProcess\PMProcesses\Products\echo-admin-proto
 
 | File | Responsibility |
 | :--- | :--- |
-| `src/ds-tokens.css` & `src/styles.css` | Shared Cognilix Cloud Dancer / Dark tokens + `#3730a3` / `#818cf8` indigo admin accent, tables, pills, modals, progress bars |
+| `src/ds-tokens.css` & `src/styles.css` | Shared Cognilix tokens + indigo admin accent, quiet status dots, quick chips, `Actions ▾` dropdown menus, command palette |
+| `src/app/shared/command-palette.component.ts` | Global `⌘K` / `Ctrl+K` quick jump across 65+ orgs, 140+ users, plans & pages |
+| `src/app/shared/org-picker.component.ts` | Searchable typeahead org selector (`single` & `multi` chip modes) replacing unscalable dropdowns/checkboxes |
+| `src/app/shared/pager.component.ts` | Reusable pagination bar (`15 / 25 / 50` rows/page) across Orgs, Users, Billing, Retention, Ledger, Audit |
 | `src/app/app.config.ts` & `src/app/app.routes.ts` | Hash routing (`withHashLocation()`) + `authGuard` across all 14 routes |
-| `src/app/data/models.ts` & `src/app/data/seed.ts` | TypeScript interfaces, 21 staff permissions × 5 roles matrix, realistic seeded Moglix/PI/Cognilix/Acme/Zenith dataset |
-| `src/app/data/mock-store.service.ts` | Angular signals store persisted to `localStorage['echo_admin_v1']`, RBAC guards (`can`, `whyDenied`, `maskEmail`), CSV exporter, 1s support-session expiry timer |
+| `src/app/data/models.ts` & `src/app/data/seed.ts` | Scale-seeded models (`Org`, `Plan`, `CreditLot`, `CustomerUser`, etc.), tenure defaults, 5×21 staff RBAC matrix |
+| `src/app/data/mock-store.service.ts` | Angular signals store (`echo_admin_v2`), expiry & FIFO lot helpers (`daysUntil`, `extendOrgAccess`, `orgCreditLots`), RBAC guards |
 | `src/app/layout/shell.component.ts` | Grouped left sidebar (`Operate`, `Commercial`, `Governance`, `Phase 2 Preview`), `STAFF CONSOLE` topbar, `Acting as` switcher, dark mode, session banner, toasts |
 | `src/app/pages/login.component.ts` | `@cognilix.ai` Google SSO -> 6-digit MFA flow |
 | `src/app/pages/overview.component.ts` | Cross-org KPIs, low-balance/failure/suspended/plan alerts, recent audit table |

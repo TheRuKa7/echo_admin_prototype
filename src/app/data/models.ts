@@ -34,6 +34,8 @@ export type AdminPermission =
 
 export type OrgType = 'customer' | 'internal' | 'trial';
 export type OrgStatus = 'active' | 'trial' | 'suspended' | 'closed';
+export type OnExpiryAction = 'block_dial' | 'suspend_workspace' | 'auto_renew';
+export type CreditExpiryRule = 'end_of_period' | 'rollover_30d' | 'never';
 
 export interface Org {
   id: string;
@@ -45,6 +47,8 @@ export interface Org {
   planId: string;
   accountOwnerStaffId: string;
   createdAt: string;
+  accessValidUntil: string | null; // YYYY-MM-DD, null = perpetual/exempt
+  onExpiryAction: OnExpiryAction;
   minutesIncluded: number;
   minutesUsed: number;
   autoTopUp: boolean;
@@ -62,6 +66,8 @@ export interface Plan {
   name: string;
   currency: 'INR' | 'USD';
   period: 'monthly' | '4_weeks' | '1_week' | 'unlimited';
+  defaultTenureDays: number | null; // e.g. 7, 28, 30, 365
+  creditExpiryRule: CreditExpiryRule;
   includedMinutes: number;
   priceInr: number;
   overagePolicy: 'block' | 'allow' | 'exempt';
@@ -70,6 +76,18 @@ export interface Plan {
   blockCapPerPeriod: number;
   warnThresholdPct1: number;
   warnThresholdPct2: number;
+}
+
+export interface CreditLot {
+  id: string;
+  orgId: string;
+  source: 'plan' | 'grant' | 'overage';
+  label: string;
+  minutesTotal: number;
+  minutesRemaining: number;
+  grantedAt: string; // YYYY-MM-DD
+  expiresAt: string | null; // YYYY-MM-DD
+  status: 'active' | 'expiring_soon' | 'expired' | 'consumed';
 }
 
 export interface CustomerUser {
@@ -98,10 +116,11 @@ export interface LedgerEntry {
   id: string;
   orgId: string;
   kind: LedgerKind;
-  minutesDelta: number; // 0 for exempt_usage against customer wallet
+  minutesDelta: number;
   exemptMinutes?: number;
-  amountInr: number; // positive revenue/credit, negative vendor cost for exempt
+  amountInr: number;
   internalCostInr?: number;
+  expiresAt?: string | null;
   actor: string;
   reason: string;
   timestamp: string;
@@ -109,7 +128,7 @@ export interface LedgerEntry {
 
 export interface MonthlyUsage {
   orgId: string;
-  month: string; // e.g. '2026-12'
+  month: string;
   paidMinutes: number;
   revenueInr: number;
   costTelecomInr: number;
@@ -158,6 +177,7 @@ export interface ApprovalItem {
   orgId: string;
   kind: 'manual_grant' | 'clawback';
   minutes: number;
+  expiresAt?: string | null;
   reason: string;
   requesterStaffId: string;
   requesterName: string;
@@ -176,8 +196,8 @@ export interface SupportSession {
   reason: string;
   durationMin: 15 | 30 | 60;
   notifyAdmins: boolean;
-  startedAt: number; // epoch ms
-  expiresAt: number; // epoch ms
+  startedAt: number;
+  expiresAt: number;
   endedAt?: number;
   status: 'active' | 'ended' | 'expired';
   testCallsRun: number;
@@ -222,6 +242,7 @@ export interface FeatureFlag {
 export interface AdminState {
   orgs: Org[];
   plans: Plan[];
+  creditLots: CreditLot[];
   users: CustomerUser[];
   ledger: LedgerEntry[];
   monthlyUsage: MonthlyUsage[];

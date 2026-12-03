@@ -1,37 +1,37 @@
 import { Component, HostListener, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { CustomerRole, Org, RetentionPolicy } from '../data/models';
+import { CustomerRole, OnExpiryAction, Org, RetentionPolicy } from '../data/models';
 import { MockStoreService } from '../data/mock-store.service';
+import { addDaysIso } from '../data/seed';
+import { PagerComponent } from '../shared/pager.component';
 
 type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agents' | 'sessions' | 'settings';
 
 @Component({
   selector: 'app-org-detail',
   standalone: true,
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, PagerComponent],
   template: `
     @if (org(); as o) {
       <div class="page-head">
         <div>
-          <div style="font-size:12px; margin-bottom:4px"><a routerLink="/orgs">← Organizations</a></div>
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap">
+          <div style="font-size:12px; margin-bottom:3px"><a routerLink="/orgs">← Organizations</a></div>
+          <div style="display:flex; align-items:center; gap:9px; flex-wrap:wrap">
             <h1>{{ o.name }}</h1>
+            <span class="st"><span class="dot" [class.dot-green]="o.status === 'active'" [class.dot-amber]="o.status === 'trial'" [class.dot-red]="o.status === 'suspended' || o.status === 'closed'"></span>{{ o.status }}</span>
             <span class="pill" [class.pill-indigo]="o.type === 'internal'">{{ o.type }}</span>
-            <span class="pill" [class.pill-green]="o.status === 'active'" [class.pill-amber]="o.status === 'trial'" [class.pill-red]="o.status === 'suspended' || o.status === 'closed'">{{ o.status }}</span>
-            <span class="muted mono">{{ o.id }}</span>
+            <span class="mono muted">{{ o.id }}</span>
           </div>
-          <p>{{ o.domains.join(', ') }} · SSO: {{ o.ssoMode }} · Owner: {{ store.staffName(o.accountOwnerStaffId) }} · Created {{ o.createdAt }}</p>
+          <p>{{ o.domains.join(', ') }} · {{ o.ssoMode }} · Owner: {{ store.staffName(o.accountOwnerStaffId) }}</p>
         </div>
         <div class="head-actions">
           <button
             class="btn btn-primary"
             [disabled]="!store.can('sessions.start')"
-            [title]="store.can('sessions.start') ? 'Open timed support session' : store.whyDenied('sessions.start')"
+            [title]="store.can('sessions.start') ? 'Start timed support session' : store.whyDenied('sessions.start')"
             (click)="openSessionModal()"
-          >
-            Start support session
-          </button>
+          >Start support session</button>
         </div>
       </div>
 
@@ -45,43 +45,43 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
       @if (tab() === 'overview') {
         <div class="kpi-grid">
           <div class="kpi">
-            <div class="kpi-label">Current plan</div>
-            <div class="kpi-val" style="font-size:18px">{{ store.planName(o.planId) }}</div>
-            <div class="kpi-sub">Auto-top-up: {{ o.autoTopUp ? 'Enabled' : 'Disabled' }}</div>
+            <div class="kpi-label">Plan & tenure</div>
+            <div class="kpi-val" style="font-size:17px">{{ store.planName(o.planId) }}</div>
+            <div class="kpi-sub">{{ o.accessValidUntil ? 'Valid until ' + o.accessValidUntil : 'Perpetual access' }}</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Minutes remaining</div>
-            <div class="kpi-val">{{ o.type === 'internal' ? 'Exempt' : store.fmtNum(store.minutesRemaining(o)) }}</div>
-            <div class="kpi-sub">{{ o.type === 'internal' ? '0 billed to wallet' : store.fmtNum(o.minutesUsed) + ' / ' + store.fmtNum(o.minutesIncluded) + ' used' }}</div>
+            <div class="kpi-label">Minutes left</div>
+            <div class="kpi-val">{{ o.type === 'internal' ? 'Exempt' : store.fmtNum(store.minutesRemaining(o)) + 'm' }}</div>
+            <div class="kpi-sub">{{ orgCreditLots().length }} credit lot(s)</div>
           </div>
           <div class="kpi">
             <div class="kpi-label">Calls (7d)</div>
             <div class="kpi-val">{{ store.fmtNum(o.calls7d) }}</div>
-            <div class="kpi-sub">Failure rate {{ o.failureRate7d }}%</div>
+            <div class="kpi-sub">{{ o.failureRate7d }}% failure rate</div>
           </div>
           <div class="kpi">
             <div class="kpi-label">Members / Agents</div>
             <div class="kpi-val">{{ orgUsers().length }} / {{ orgAgents().length }}</div>
-            <div class="kpi-sub">{{ orgAgents().length }} configured agents</div>
+            <div class="kpi-sub">SSO: {{ o.ssoMode }}</div>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-head"><h3>Recent activity in {{ o.name }}</h3></div>
+          <div class="card-head"><h3>Recent audit</h3></div>
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Reason</th></tr></thead>
+              <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Reason</th></tr></thead>
               <tbody>
                 @for (a of orgAudit().slice(0, 6); track a.id) {
                   <tr>
-                    <td class="mono muted">{{ a.timestamp.slice(0, 16).replace('T', ' ') }}</td>
+                    <td class="mono muted">{{ a.timestamp.slice(5, 16).replace('T', ' ') }}</td>
                     <td>{{ store.maskEmail(a.actor) }}</td>
                     <td class="mono">{{ a.action }}</td>
                     <td>{{ a.target }}</td>
                     <td class="sec">{{ a.reason }}</td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="5"><div class="empty">No recent events for this workspace.</div></td></tr>
+                  <tr><td colspan="5"><div class="empty">No events yet.</div></td></tr>
                 }
               </tbody>
             </table>
@@ -92,57 +92,47 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
       <!-- TAB 2: USERS & ACCESS -->
       @if (tab() === 'users') {
         @if (activeOwnersCount() <= 1 && o.type !== 'internal') {
-          <div class="callout callout-warn" style="margin-bottom:14px">
-            <span>Only <b>{{ activeOwnersCount() }}</b> active Org Owner exists. Customer self-lockout guard blocks self-demotion; staff can recover using <b>Unlock last admin</b>.</span>
-            <button
-              class="btn btn-sm"
-              [disabled]="!store.can('users.write')"
-              [title]="store.can('users.write') ? 'Unlock last admin recovery' : store.whyDenied('users.write')"
-              (click)="openUnlockAdmin()"
-            >
-              Unlock last admin
-            </button>
+          <div class="callout callout-warn" style="margin-bottom:12px">
+            <span>Only <b>{{ activeOwnersCount() }}</b> active Org Owner — staff can rescue via <b>Unlock last admin</b>.</span>
+            <button class="btn btn-sm" [disabled]="!store.can('users.write')" (click)="openUnlockAdmin()">Unlock last admin</button>
           </div>
         }
+        <div class="toolbar">
+          <input class="inp" [ngModel]="userQ()" (ngModelChange)="userQ.set($event); userMenuId.set(null)" placeholder="Filter org members…" />
+        </div>
         <div class="card">
-          <div class="card-head">
-            <h3>Workspace Members ({{ orgUsers().length }})</h3>
-            <span class="muted" style="font-size:12px">Echo customer RBAC presets · PII {{ store.isReadOnlyPiiMasked() ? 'masked for Read Only staff' : 'visible' }}</span>
-          </div>
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>Name & Email</th><th>Customer Role</th><th>Scope</th><th>PII</th><th>MFA / Status</th><th class="r">Staff Actions</th></tr></thead>
+              <thead><tr><th>Member</th><th>Role</th><th>Scope</th><th>PII</th><th>Status</th><th class="r">Actions</th></tr></thead>
               <tbody>
-                @for (u of orgUsers(); track u.id) {
+                @for (u of filteredOrgUsers(); track u.id) {
                   <tr>
                     <td>
                       <b>{{ u.name }}</b>
                       <div class="mono muted">{{ store.maskEmail(u.email) }}</div>
                     </td>
                     <td>
-                      <select
-                        class="sel"
-                        style="width:auto; padding:4px 8px; font-size:12px"
-                        [ngModel]="u.role"
-                        [disabled]="!store.can('users.write')"
-                        (ngModelChange)="changeUserRole(u.id, $event)"
-                      >
-                        @for (r of customerRoles; track r) {
-                          <option [value]="r">{{ r }}</option>
-                        }
+                      <select class="sel" style="width:auto; padding:4px 8px; font-size:12px" [ngModel]="u.role" [disabled]="!store.can('users.write')" (ngModelChange)="changeUserRole(u.id, $event)">
+                        @for (r of customerRoles; track r) { <option [value]="r">{{ r }}</option> }
                       </select>
                     </td>
                     <td class="sec">{{ u.scope }}</td>
-                    <td><span class="pill" [class.pill-green]="u.viewPii">{{ u.viewPii ? 'Yes' : 'Masked' }}</span></td>
+                    <td>{{ u.viewPii ? 'Visible' : 'Masked' }}</td>
                     <td>
-                      <span class="pill" [class.pill-green]="u.active" [class.pill-red]="!u.active">{{ u.active ? 'Active' : 'Inactive' }}</span>
-                      @if (u.invitePending) { <span class="pill pill-amber" style="margin-left:4px">Invite pending</span> }
-                      <span class="muted" style="font-size:11.5px; margin-left:6px">MFA: {{ u.mfaEnabled ? 'On' : 'Off' }}</span>
+                      <span class="st"><span class="dot" [class.dot-green]="u.active" [class.dot-red]="!u.active"></span>{{ u.active ? 'Active' : 'Inactive' }}</span>
+                      @if (u.invitePending) { <span class="pill pill-amber" style="margin-left:5px">Pending</span> }
                     </td>
-                    <td class="r" style="white-space:nowrap">
-                      <button class="btn btn-sm" [disabled]="!store.can('users.write')" (click)="forceReinvite(u.id)">Re-invite</button>
-                      <button class="btn btn-sm" style="margin-left:4px" [disabled]="!store.can('users.write')" (click)="resetMfa(u.id)">Reset MFA</button>
-                      <button class="btn btn-sm" style="margin-left:4px" [disabled]="!store.can('users.write')" (click)="toggleUser(u.id)">{{ u.active ? 'Deactivate' : 'Reactivate' }}</button>
+                    <td class="r">
+                      <button class="btn btn-sm" [disabled]="!store.can('users.write')" (click)="toggleMenu($event, u.id)">Actions ▾</button>
+                      @if (userMenuId() === u.id) {
+                        <div class="menu-pop" [style.top.px]="menuY" [style.left.px]="menuX" (click)="$event.stopPropagation()">
+                          <button class="menu-item" (click)="userMenuId.set(null); forceReinvite(u.id)">Force re-invite</button>
+                          <button class="menu-item" (click)="userMenuId.set(null); resetMfa(u.id)">Reset MFA</button>
+                          <button class="menu-item" [class.danger]="u.active" (click)="userMenuId.set(null); toggleUser(u.id)">
+                            {{ u.active ? 'Deactivate member' : 'Reactivate member' }}
+                          </button>
+                        </div>
+                      }
                     </td>
                   </tr>
                 }
@@ -152,87 +142,103 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         </div>
       }
 
-      <!-- TAB 3: PLAN & CREDITS -->
+      <!-- TAB 3: PLAN, ACCESS TENURE & EXPIRING CREDITS -->
       @if (tab() === 'credits') {
         <div class="kpi-grid">
           <div class="kpi">
-            <div class="kpi-label">Active plan</div>
-            <div class="kpi-val" style="font-size:18px">{{ store.planName(o.planId) }}</div>
-            <div class="kpi-sub">Included: {{ store.fmtNum(o.minutesIncluded) }} min · Auto top-up: {{ o.autoTopUp ? 'Yes' : 'No' }}</div>
+            <div class="kpi-label">Access tenure</div>
+            <div class="kpi-val" style="font-size:17px" [style.color]="store.isAccessExpired(o) ? 'var(--red)' : store.isExpiringSoon(o) ? 'var(--warn)' : ''">
+              {{ o.accessValidUntil ? o.accessValidUntil : 'Perpetual' }}
+            </div>
+            <div class="kpi-sub">
+              @if (o.accessValidUntil) {
+                On expiry: <b>{{ expiryActionLabel(o.onExpiryAction) }}</b>
+              } @else {
+                Internal exempt org
+              }
+            </div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Remaining balance</div>
-            <div class="kpi-val">{{ o.type === 'internal' ? 'Unlimited' : store.fmtNum(store.minutesRemaining(o)) + ' min' }}</div>
-            <div class="kpi-sub">Per-campaign cap: {{ o.perCampaignCapMin || '—' }} min · Per-team cap: {{ o.perTeamCapMin || '—' }} min</div>
+            <div class="kpi-label">Available balance</div>
+            <div class="kpi-val">{{ o.type === 'internal' ? 'Unlimited' : store.fmtNum(store.minutesRemaining(o)) + 'm' }}</div>
+            <div class="kpi-sub">{{ store.planName(o.planId) }} · Auto top-up: {{ o.autoTopUp ? 'On' : 'Off' }}</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Exempt minutes logged</div>
-            <div class="kpi-val">{{ store.fmtNum(orgExemptTotal().mins) }} min</div>
-            <div class="kpi-sub">0 deducted · Internal cost {{ store.fmtInr(orgExemptTotal().cost) }}</div>
+            <div class="kpi-label">Exempt usage cost</div>
+            <div class="kpi-val">{{ store.fmtNum(orgExemptTotal().mins) }}m</div>
+            <div class="kpi-sub">0 billed · Cost {{ store.fmtInr(orgExemptTotal().cost) }}</div>
           </div>
         </div>
 
         <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap">
-          <button
-            class="btn btn-primary"
-            [disabled]="!store.can('plans.write')"
-            [title]="store.can('plans.write') ? 'Assign or change org plan' : store.whyDenied('plans.write')"
-            (click)="openAssignPlan(o)"
-          >Assign / Change plan</button>
-          <button
-            class="btn"
-            [disabled]="!store.can('credits.write')"
-            [title]="store.can('credits.write') ? 'Grant or claw back minutes' : store.whyDenied('credits.write')"
-            (click)="openCreditModal('manual_grant')"
-          >+ Grant minutes</button>
-          <button
-            class="btn btn-danger"
-            [disabled]="!store.can('credits.write')"
-            [title]="store.can('credits.write') ? 'Claw back minutes (requires approval)' : store.whyDenied('credits.write')"
-            (click)="openCreditModal('clawback')"
-          >Claw back minutes</button>
+          <button class="btn btn-primary" [disabled]="!store.can('plans.write')" (click)="openAssignPlan(o)">Assign / Change plan</button>
+          <button class="btn" [disabled]="!store.can('orgs.write')" (click)="openExtendAccess(o)">Extend access</button>
+          <button class="btn" [disabled]="!store.can('credits.write')" (click)="openCreditModal('manual_grant')">+ Grant minutes</button>
+          <button class="btn btn-danger" [disabled]="!store.can('credits.write')" (click)="openCreditModal('clawback')">Claw back</button>
         </div>
 
-        <div class="card">
+        <!-- Credit Lots (FIFO Expiring Pools) -->
+        <div class="card" style="margin-bottom:14px">
           <div class="card-head">
-            <h3>Immutable Credits Ledger</h3>
-            <span class="muted" style="font-size:12px">Grants &gt; 1,000 min and all clawbacks require second-person Approval</span>
+            <h3>Credit Lots (FIFO consumption · expires earliest first)</h3>
+            <span class="muted" style="font-size:12px">{{ orgCreditLots().length }} lots</span>
           </div>
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>Timestamp</th><th>Kind</th><th class="r">Customer Min</th><th class="r">Amount / Cost</th><th>Actor</th><th>Reason</th></tr></thead>
+              <thead><tr><th>Lot</th><th>Source</th><th>Remaining</th><th>Granted</th><th>Expires</th><th>Status</th></tr></thead>
               <tbody>
-                @for (l of orgLedger(); track l.id) {
+                @for (lot of orgCreditLots(); track lot.id) {
                   <tr>
-                    <td class="mono muted">{{ l.timestamp.slice(0, 16).replace('T', ' ') }}</td>
+                    <td><b>{{ lot.label }}</b></td>
+                    <td><span class="pill">{{ lot.source }}</span></td>
                     <td>
-                      <span class="pill" [class.pill-indigo]="l.kind === 'exempt_usage'" [class.pill-green]="l.minutesDelta > 0" [class.pill-red]="l.kind === 'clawback'">
-                        {{ l.kind }}
+                      <div style="display:flex; align-items:center; gap:8px">
+                        <div class="bar"><span [style.width.%]="lot.minutesTotal ? (lot.minutesRemaining / lot.minutesTotal) * 100 : 0"></span></div>
+                        <span class="mono">{{ store.fmtNum(lot.minutesRemaining) }} / {{ store.fmtNum(lot.minutesTotal) }}m</span>
+                      </div>
+                    </td>
+                    <td class="mono muted">{{ lot.grantedAt }}</td>
+                    <td class="mono">{{ lot.expiresAt || 'Never' }}</td>
+                    <td>
+                      <span class="pill" [class.pill-green]="lot.status === 'active'" [class.pill-amber]="lot.status === 'expiring_soon'" [class.pill-red]="lot.status === 'expired'">
+                        {{ lot.status.replace('_', ' ') }}
                       </span>
                     </td>
-                    <td class="r mono">
-                      @if (l.kind === 'exempt_usage') {
-                        <span class="muted">0 ({{ l.exemptMinutes }} exempt)</span>
-                      } @else {
-                        {{ l.minutesDelta > 0 ? '+' : '' }}{{ store.fmtNum(l.minutesDelta) }}
-                      }
-                    </td>
-                    <td class="r mono">
-                      @if (l.internalCostInr) {
-                        <span class="muted">Cost {{ store.fmtInr(l.internalCostInr) }}</span>
-                      } @else {
-                        {{ store.fmtInr(l.amountInr) }}
-                      }
-                    </td>
-                    <td>{{ store.maskEmail(l.actor) }}</td>
-                    <td class="sec">{{ l.reason }}</td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="6"><div class="empty">No ledger entries yet.</div></td></tr>
+                  <tr><td colspan="6"><div class="empty">No credit lots recorded.</div></td></tr>
                 }
               </tbody>
             </table>
           </div>
+        </div>
+
+        <!-- Ledger -->
+        <div class="card">
+          <div class="card-head">
+            <h3>Credits Ledger</h3>
+            <span class="muted" style="font-size:12px">&gt;1,000 min grants &amp; clawbacks require Approval</span>
+          </div>
+          <div class="scroll-x">
+            <table class="tbl">
+              <thead><tr><th>When</th><th>Kind</th><th class="r">Minutes</th><th class="r">Amount / Cost</th><th>Expires</th><th>Reason</th></tr></thead>
+              <tbody>
+                @for (l of pagedLedger(); track l.id) {
+                  <tr>
+                    <td class="mono muted">{{ l.timestamp.slice(5, 16).replace('T', ' ') }}</td>
+                    <td><span class="pill" [class.pill-indigo]="l.kind === 'exempt_usage'" [class.pill-red]="l.kind === 'clawback'">{{ l.kind }}</span></td>
+                    <td class="r mono">{{ l.kind === 'exempt_usage' ? '0 (' + l.exemptMinutes + 'm exempt)' : (l.minutesDelta > 0 ? '+' : '') + store.fmtNum(l.minutesDelta) }}</td>
+                    <td class="r mono">{{ l.internalCostInr ? store.fmtInr(l.internalCostInr) + ' cost' : store.fmtInr(l.amountInr) }}</td>
+                    <td class="mono muted">{{ l.expiresAt || '—' }}</td>
+                    <td class="sec">{{ l.reason }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="6"><div class="empty">No ledger entries.</div></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <app-pager [total]="orgLedger().length" [page]="ledPage()" [pageSize]="15" (pageChange)="ledPage.set($event)" />
         </div>
       }
 
@@ -241,32 +247,28 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         <div class="card card-pad" style="margin-bottom:14px">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px">
             <div>
-              <h3 style="margin:0; font-size:14px">6-Month Usage, Revenue & Cognilix Margin</h3>
-              <div class="muted" style="font-size:12px">Overage blocks used this cycle: <b>{{ o.overageBlocksUsed }}</b></div>
+              <h3 style="margin:0; font-size:14px">Usage, Revenue & Cost</h3>
+              <div class="muted" style="font-size:12px">Overage blocks used: <b>{{ o.overageBlocksUsed }}</b></div>
             </div>
-            <button class="btn btn-sm" [disabled]="!store.can('billing.export')" (click)="exportOrgBillingCsv(o)">Export invoice CSV</button>
+            <button class="btn btn-sm" [disabled]="!store.can('billing.export')" (click)="exportOrgBillingCsv(o)">Export CSV</button>
           </div>
           <div class="chart-bars">
             @for (m of orgMonthly(); track m.month) {
               <div class="bar-col">
                 <div class="bar-pair">
-                  <div class="b-rev" [style.height.%]="barHeight(m.revenueInr)" [title]="'Revenue: ' + store.fmtInr(m.revenueInr)"></div>
-                  <div class="b-cost" [style.height.%]="barHeight(totalCost(m) + m.exemptCostInr)" [title]="'Our cost: ' + store.fmtInr(totalCost(m) + m.exemptCostInr)"></div>
+                  <div class="b-rev" [style.height.%]="barHeight(m.revenueInr)"></div>
+                  <div class="b-cost" [style.height.%]="barHeight(totalCost(m) + m.exemptCostInr)"></div>
                 </div>
                 <div class="mono muted" style="font-size:11px">{{ m.month }}</div>
               </div>
             }
-          </div>
-          <div style="display:flex; gap:16px; font-size:11.5px; margin-top:8px" class="muted">
-            <span><span class="swatch" style="background:var(--admin-accent)"></span> Revenue (INR)</span>
-            <span><span class="swatch" style="background:var(--warn)"></span> Cognilix Vendor + Exempt Cost (INR)</span>
           </div>
         </div>
 
         <div class="card">
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>Month</th><th class="r">Paid Min</th><th class="r">Exempt Min</th><th class="r">Revenue</th><th class="r">Telecom+STT+LLM+TTS</th><th class="r">Exempt Cost</th><th class="r">Margin</th></tr></thead>
+              <thead><tr><th>Month</th><th class="r">Paid Min</th><th class="r">Exempt Min</th><th class="r">Revenue</th><th class="r">Vendor Cost</th><th class="r">Exempt Cost</th><th class="r">Margin</th></tr></thead>
               <tbody>
                 @for (m of orgMonthly(); track m.month) {
                   <tr>
@@ -285,20 +287,19 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         </div>
       }
 
-      <!-- TAB 5: DATA RETENTION -->
+      <!-- TAB 5: RETENTION -->
       @if (tab() === 'retention' && retDraft()) {
         <div class="card card-pad" style="display:grid; gap:14px">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px">
             <div>
-              <h3 style="margin:0; font-size:15px">Artifact Expiration & Legal Hold</h3>
-              <div class="muted" style="font-size:12px">Last updated {{ retDraft()!.updatedAt }} by {{ retDraft()!.updatedBy }}</div>
+              <h3 style="margin:0; font-size:14.5px">Retention TTLs & Legal Hold</h3>
+              <div class="muted" style="font-size:12px">Updated {{ retDraft()!.updatedAt }} by {{ retDraft()!.updatedBy }}</div>
             </div>
             <label style="display:flex; align-items:center; gap:8px; font-weight:600; cursor:pointer">
               <input type="checkbox" [ngModel]="retDraft()!.legalHold" [disabled]="!store.can('retention.write')" (ngModelChange)="patchRet('legalHold', $event)" />
-              <span class="pill" [class.pill-red]="retDraft()!.legalHold">Legal Hold {{ retDraft()!.legalHold ? 'ACTIVE (purges paused)' : 'Off' }}</span>
+              <span class="pill" [class.pill-red]="retDraft()!.legalHold">Legal Hold {{ retDraft()!.legalHold ? 'ON' : 'Off' }}</span>
             </label>
           </div>
-
           <div class="grid-2">
             @for (art of retentionFields; track art.key) {
               <div class="field">
@@ -314,14 +315,12 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
               </div>
             }
           </div>
-
           @if (purgePreview() !== null) {
             <div class="callout callout-warn">
-              <span>Purge dry-run: <b>{{ purgePreview() }}</b> artifacts past retention TTL ready for deletion in <b>{{ o.name }}</b>.</span>
-              <button class="btn btn-sm btn-danger" [disabled]="!store.can('retention.write')" (click)="runPurge(o.id)">Schedule purge now</button>
+              <span>Dry-run: <b>{{ purgePreview() }}</b> expired artifacts ready for deletion.</span>
+              <button class="btn btn-sm btn-danger" [disabled]="!store.can('retention.write')" (click)="runPurge(o.id)">Schedule purge</button>
             </div>
           }
-
           <div style="display:flex; gap:8px; justify-content:flex-end">
             <button class="btn" (click)="purgePreview.set(47)">Preview purge</button>
             <button class="btn btn-primary" [disabled]="!store.can('retention.write')" (click)="saveRetention()">Save policy</button>
@@ -331,25 +330,25 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
 
       <!-- TAB 6: AGENTS -->
       @if (tab() === 'agents') {
-        <div class="callout" style="margin-bottom:14px">
-          <span>Staff build and troubleshoot customer agents via an audited <b>Support Session</b> inside the Echo Console — never deducting customer minutes.</span>
-          <button class="btn btn-sm btn-primary" [disabled]="!store.can('sessions.start')" (click)="openSessionModal()">Build or debug as support</button>
+        <div class="callout" style="margin-bottom:12px">
+          <span>Build or debug customer agents through an audited Support Session (billing exempt).</span>
+          <button class="btn btn-sm btn-primary" [disabled]="!store.can('sessions.start')" (click)="openSessionModal()">Start support session</button>
         </div>
         <div class="card">
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>Agent name</th><th>Template</th><th>Voice Engine</th><th>Status</th><th>Updated</th></tr></thead>
+              <thead><tr><th>Agent</th><th>Template</th><th>Engine</th><th>Status</th><th>Updated</th></tr></thead>
               <tbody>
                 @for (ag of orgAgents(); track ag.id) {
                   <tr>
-                    <td><b>{{ ag.name }}</b> @if (ag.createdByStaff) { <span class="pill pill-indigo">Staff built</span> }</td>
+                    <td><b>{{ ag.name }}</b> @if (ag.createdByStaff) { <span class="pill pill-indigo">Staff</span> }</td>
                     <td>{{ ag.template }}</td>
                     <td class="sec">{{ ag.engine }}</td>
-                    <td><span class="pill" [class.pill-green]="ag.status === 'published'">{{ ag.status }}</span></td>
+                    <td><span class="st"><span class="dot" [class.dot-green]="ag.status === 'published'"></span>{{ ag.status }}</span></td>
                     <td class="mono muted">{{ ag.updatedAt }}</td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="5"><div class="empty">No agents provisioned in this org yet.</div></td></tr>
+                  <tr><td colspan="5"><div class="empty">No agents yet.</div></td></tr>
                 }
               </tbody>
             </table>
@@ -357,22 +356,22 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         </div>
       }
 
-      <!-- TAB 7: SESSIONS & AUDIT -->
+      <!-- TAB 7: ACTIVITY -->
       @if (tab() === 'sessions') {
         <div class="card">
-          <div class="card-head"><h3>Support Sessions & Audit Trail ({{ o.name }})</h3></div>
+          <div class="card-head"><h3>Org Audit Trail ({{ orgAudit().length }})</h3></div>
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>Timestamp</th><th>Actor</th><th>Action</th><th>Target</th><th>Reason</th><th>PII</th></tr></thead>
+              <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Reason</th><th>PII</th></tr></thead>
               <tbody>
                 @for (a of orgAudit(); track a.id) {
                   <tr>
-                    <td class="mono muted">{{ a.timestamp.slice(0, 16).replace('T', ' ') }}</td>
+                    <td class="mono muted">{{ a.timestamp.slice(5, 16).replace('T', ' ') }}</td>
                     <td>{{ store.maskEmail(a.actor) }}</td>
                     <td class="mono">{{ a.action }}</td>
                     <td>{{ a.target }}</td>
                     <td class="sec">{{ a.reason }}</td>
-                    <td>@if (a.piiViewed) { <span class="pill pill-amber">PII viewed</span> } @else { — }</td>
+                    <td>@if (a.piiViewed) { <span class="pill pill-amber">PII</span> } @else { — }</td>
                   </tr>
                 }
               </tbody>
@@ -383,26 +382,19 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
 
       <!-- TAB 8: SETTINGS -->
       @if (tab() === 'settings') {
-        <div class="card card-pad" style="display:grid; gap:14px; max-width:680px">
-          <div class="field">
-            <label>Verified domains (comma separated)</label>
-            <input class="inp" [(ngModel)]="editDomains" [disabled]="!store.can('orgs.write')" />
-          </div>
+        <div class="card card-pad" style="display:grid; gap:14px; max-width:640px">
+          <div class="field"><label>Verified domains</label><input class="inp" [(ngModel)]="editDomains" [disabled]="!store.can('orgs.write')" /></div>
           <div class="grid-2">
-            <div class="field">
-              <label>SSO Mode</label>
+            <div class="field"><label>SSO mode</label>
               <select class="sel" [(ngModel)]="editSso" [disabled]="!store.can('orgs.write')">
                 <option value="Google Workspace">Google Workspace</option>
                 <option value="Microsoft Entra">Microsoft Entra</option>
                 <option value="Email + OTP">Email + OTP</option>
               </select>
             </div>
-            <div class="field">
-              <label>Account owner (Staff)</label>
+            <div class="field"><label>Account owner</label>
               <select class="sel" [(ngModel)]="editOwner" [disabled]="!store.can('orgs.write')">
-                @for (s of store.state().staff; track s.id) {
-                  <option [value]="s.id">{{ s.name }}</option>
-                }
+                @for (s of store.state().staff; track s.id) { <option [value]="s.id">{{ s.name }}</option> }
               </select>
             </div>
           </div>
@@ -411,7 +403,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
               @if (o.status !== 'suspended') {
                 <button class="btn btn-danger" [disabled]="!store.can('orgs.write')" (click)="openLifecycleConfirm('suspended')">Suspend org</button>
               } @else {
-                <button class="btn" [disabled]="!store.can('orgs.write')" (click)="openLifecycleConfirm('active')">Reactivate org</button>
+                <button class="btn" [disabled]="!store.can('orgs.write')" (click)="openLifecycleConfirm('active')">Reactivate</button>
               }
               <button class="btn btn-danger" [disabled]="!store.can('orgs.write')" (click)="openLifecycleConfirm('closed')">Close org</button>
             </div>
@@ -426,18 +418,21 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           <div class="modal" (click)="$event.stopPropagation()">
             <div class="modal-head"><h3>Assign Plan · {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
             <div class="modal-body">
-              <div class="field"><label>Select plan</label>
+              <div class="field"><label>Plan</label>
                 <select class="sel" [(ngModel)]="mPlanId">
-                  @for (p of store.state().plans; track p.id) { <option [value]="p.id">{{ p.name }} ({{ store.fmtNum(p.includedMinutes) }} min · {{ store.fmtInr(p.priceInr) }})</option> }
+                  @for (p of store.state().plans; track p.id) { <option [value]="p.id">{{ p.name }} ({{ store.fmtNum(p.includedMinutes) }}m · {{ store.fmtInr(p.priceInr) }})</option> }
                 </select>
               </div>
-              <div class="field"><label>Effective timing</label>
-                <select class="sel" [(ngModel)]="mEffective">
-                  <option value="now">Effective immediately (credits period minutes)</option>
-                  <option value="next_period">On next billing cycle</option>
-                </select>
+              <div class="grid-2" style="gap:10px">
+                <div class="field"><label>Effective</label>
+                  <select class="sel" [(ngModel)]="mEffective">
+                    <option value="now">Immediately</option>
+                    <option value="next_period">Next cycle</option>
+                  </select>
+                </div>
+                <div class="field"><label>Access valid until</label><input type="date" class="inp" [(ngModel)]="mValidUntil" /></div>
               </div>
-              <div class="field"><label>Reason (required for audit)</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. PI signed Phase 1 SoW" /></div>
+              <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. Phase 1 renewal" /></div>
             </div>
             <div class="modal-foot">
               <button class="btn" (click)="modal.set(null)">Cancel</button>
@@ -447,20 +442,44 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         </div>
       }
 
+      @if (modal() === 'extendAccess') {
+        <div class="modal-backdrop" (click)="modal.set(null)">
+          <div class="modal" (click)="$event.stopPropagation()">
+            <div class="modal-head"><h3>Extend Access Tenure · {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
+            <div class="modal-body">
+              <div class="field"><label>New access valid until date</label><input type="date" class="inp" [(ngModel)]="mValidUntil" /></div>
+              <div class="field"><label>Behavior on expiry</label>
+                <select class="sel" [(ngModel)]="mOnExpiry">
+                  <option value="block_dial">Block new dials (read access stays open)</option>
+                  <option value="suspend_workspace">Suspend workspace completely</option>
+                  <option value="auto_renew">Auto-renew &amp; bill next cycle</option>
+                </select>
+              </div>
+              <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. Approved 14-day pilot extension" /></div>
+            </div>
+            <div class="modal-foot">
+              <button class="btn" (click)="modal.set(null)">Cancel</button>
+              <button class="btn btn-primary" [disabled]="!mValidUntil || !mReason.trim()" (click)="submitExtendAccess(o.id)">Save tenure</button>
+            </div>
+          </div>
+        </div>
+      }
+
       @if (modal() === 'credits') {
         <div class="modal-backdrop" (click)="modal.set(null)">
           <div class="modal" (click)="$event.stopPropagation()">
-            <div class="modal-head"><h3>{{ mCreditKind === 'manual_grant' ? 'Grant Minutes' : 'Claw Back Minutes' }} · {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
+            <div class="modal-head"><h3>{{ mCreditKind === 'manual_grant' ? 'Grant Minutes' : 'Claw Back' }} · {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
             <div class="modal-body">
-              <div class="callout callout-warn">
-                @if (mCreditKind === 'clawback' || mMinutes > 1000) {
-                  <span>Requires second-person <b>Approval</b> before hitting the wallet ledger.</span>
-                } @else {
-                  <span>Grants ≤ 1,000 min apply directly to the immutable wallet ledger.</span>
+              @if (mCreditKind === 'clawback' || mMinutes > 1000) {
+                <div class="callout callout-warn"><span>Requires second-person Approval before hitting ledger.</span></div>
+              }
+              <div class="grid-2" style="gap:10px">
+                <div class="field"><label>Minutes</label><input type="number" class="inp" [(ngModel)]="mMinutes" min="1" /></div>
+                @if (mCreditKind === 'manual_grant') {
+                  <div class="field"><label>Credits expire on (optional)</label><input type="date" class="inp" [(ngModel)]="mCreditExpires" /></div>
                 }
               </div>
-              <div class="field"><label>Minutes</label><input type="number" class="inp" [(ngModel)]="mMinutes" min="1" /></div>
-              <div class="field"><label>Reason (required)</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. UAT extension approved by Deepak" /></div>
+              <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. Surge testing extension" /></div>
             </div>
             <div class="modal-foot">
               <button class="btn" (click)="modal.set(null)">Cancel</button>
@@ -476,7 +495,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             <div class="modal-head"><h3>Unlock Last Admin · {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
             <div class="modal-body">
               <div class="field"><label>Owner email</label><input class="inp" [(ngModel)]="mUnlockEmail" /></div>
-              <div class="field"><label>Verification reason (required)</label><input class="inp" [(ngModel)]="mReason" placeholder="Confirmed identity with account owner via ticket #4812" /></div>
+              <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" placeholder="Ticket verification notes" /></div>
             </div>
             <div class="modal-foot">
               <button class="btn" (click)="modal.set(null)">Cancel</button>
@@ -489,17 +508,13 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
       @if (modal() === 'session') {
         <div class="modal-backdrop" (click)="modal.set(null)">
           <div class="modal" (click)="$event.stopPropagation()">
-            <div class="modal-head"><h3>Start Timed Support Session · {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
+            <div class="modal-head"><h3>Start Support Session · {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
             <div class="modal-body">
-              <div class="field"><label>Reason (required)</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. Debug multi-row split and test prompt" /></div>
-              <div class="field"><label>Duration</label>
-                <select class="sel" [(ngModel)]="mDuration">
-                  <option [value]="15">15 minutes</option>
-                  <option [value]="30">30 minutes</option>
-                  <option [value]="60">60 minutes</option>
-                </select>
+              <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. Tune multi-row prompt" /></div>
+              <div class="field"><label>Expiry</label>
+                <select class="sel" [(ngModel)]="mDuration"><option [value]="15">15 min</option><option [value]="30">30 min</option><option [value]="60">60 min</option></select>
               </div>
-              <label style="display:flex; gap:8px; align-items:center"><input type="checkbox" [(ngModel)]="mNotify" /> Notify customer org admins by email</label>
+              <label style="display:flex; gap:8px; align-items:center"><input type="checkbox" [(ngModel)]="mNotify" /> Notify org admins</label>
             </div>
             <div class="modal-foot">
               <button class="btn" (click)="modal.set(null)">Cancel</button>
@@ -512,29 +527,28 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
       @if (modal() === 'lifecycle') {
         <div class="modal-backdrop" (click)="modal.set(null)">
           <div class="modal" (click)="$event.stopPropagation()">
-            <div class="modal-head"><h3>Confirm status change -> {{ mTargetStatus }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
+            <div class="modal-head"><h3>Confirm {{ mTargetStatus }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
             <div class="modal-body">
-              <div class="field"><label>Type <b>{{ o.name }}</b> to confirm</label><input class="inp" [(ngModel)]="mConfirmName" /></div>
-              <div class="field"><label>Reason (required)</label><input class="inp" [(ngModel)]="mReason" /></div>
+              <div class="field"><label>Type <b>{{ o.name }}</b></label><input class="inp" [(ngModel)]="mConfirmName" /></div>
+              <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" /></div>
             </div>
             <div class="modal-foot">
               <button class="btn" (click)="modal.set(null)">Cancel</button>
-              <button class="btn btn-danger" [disabled]="mConfirmName !== o.name || !mReason.trim()" (click)="submitLifecycle(o.id)">Confirm {{ mTargetStatus }}</button>
+              <button class="btn btn-danger" [disabled]="mConfirmName !== o.name || !mReason.trim()" (click)="submitLifecycle(o.id)">Confirm</button>
             </div>
           </div>
         </div>
       }
     } @else {
-      <div class="empty">Organization not found. <a routerLink="/orgs">Back to Organizations</a></div>
+      <div class="empty">Organization not found. <a routerLink="/orgs">Back</a></div>
     }
   `,
   styles: [`
-    .chart-bars { display: flex; align-items: flex-end; gap: 16px; height: 120px; padding: 10px 4px 0; border-bottom: 1px solid var(--ds-border); }
-    .bar-col { flex: 1; display: grid; gap: 5px; justify-items: center; }
-    .bar-pair { display: flex; align-items: flex-end; gap: 4px; height: 92px; width: 100%; justify-content: center; }
+    .chart-bars { display: flex; align-items: flex-end; gap: 16px; height: 110px; padding: 10px 4px 0; border-bottom: 1px solid var(--ds-border); }
+    .bar-col { flex: 1; display: grid; gap: 4px; justify-items: center; }
+    .bar-pair { display: flex; align-items: flex-end; gap: 4px; height: 84px; width: 100%; justify-content: center; }
     .b-rev { width: 14px; background: var(--admin-accent); border-radius: 3px 3px 0 0; min-height: 3px; }
     .b-cost { width: 14px; background: var(--warn); border-radius: 3px 3px 0 0; min-height: 3px; }
-    .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
   `],
 })
 export class OrgDetailComponent {
@@ -542,41 +556,47 @@ export class OrgDetailComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
-  readonly customerRoles: CustomerRole[] = [
-    'org_owner', 'ops_admin', 'agent_designer', 'campaign_manager', 'followup_specialist', 'billing_admin', 'viewer',
-  ];
+  readonly customerRoles: CustomerRole[] = ['org_owner', 'ops_admin', 'agent_designer', 'campaign_manager', 'followup_specialist', 'billing_admin', 'viewer'];
   readonly retentionFields = [
-    { key: 'recordingsDays', label: 'Audio recordings (days)' },
-    { key: 'transcriptsDays', label: 'Call transcripts (days)' },
-    { key: 'uploadsDays', label: 'Uploaded spreadsheets (days)' },
-    { key: 'exportsDays', label: 'Generated exports (days)' },
-    { key: 'callOutputsDays', label: 'Call outputs & variables (days)' },
+    { key: 'recordingsDays', label: 'Audio recordings' },
+    { key: 'transcriptsDays', label: 'Transcripts' },
+    { key: 'uploadsDays', label: 'Uploaded sheets' },
+    { key: 'exportsDays', label: 'Exports' },
+    { key: 'callOutputsDays', label: 'Call outputs' },
   ] as const;
 
   readonly tabs: { key: OrgTab; label: string }[] = [
     { key: 'overview', label: 'Overview' },
-    { key: 'users', label: 'Users & access' },
+    { key: 'users', label: 'Access' },
     { key: 'credits', label: 'Plan & credits' },
     { key: 'billing', label: 'Billing' },
-    { key: 'retention', label: 'Data retention' },
+    { key: 'retention', label: 'Retention' },
     { key: 'agents', label: 'Agents' },
-    { key: 'sessions', label: 'Sessions & audit' },
+    { key: 'sessions', label: 'Activity' },
     { key: 'settings', label: 'Settings' },
   ];
 
   orgId = signal('');
   tab = signal<OrgTab>('overview');
-  modal = signal<'assignPlan' | 'credits' | 'unlock' | 'session' | 'lifecycle' | null>(null);
+  modal = signal<'assignPlan' | 'extendAccess' | 'credits' | 'unlock' | 'session' | 'lifecycle' | null>(null);
   purgePreview = signal<number | null>(null);
   retDraft = signal<RetentionPolicy | null>(null);
+  userQ = signal('');
+  ledPage = signal(0);
+  userMenuId = signal<string | null>(null);
+  menuX = 0;
+  menuY = 0;
 
   editDomains = '';
   editSso: Org['ssoMode'] = 'Google Workspace';
   editOwner = 'st_rushil';
   mPlanId = '';
   mEffective: 'now' | 'next_period' = 'now';
+  mValidUntil = addDaysIso(30);
+  mOnExpiry: OnExpiryAction = 'block_dial';
   mCreditKind: 'manual_grant' | 'clawback' = 'manual_grant';
   mMinutes = 500;
+  mCreditExpires = addDaysIso(30);
   mReason = '';
   mUnlockEmail = '';
   mDuration: 15 | 30 | 60 = 30;
@@ -586,8 +606,17 @@ export class OrgDetailComponent {
 
   readonly org = computed(() => this.store.state().orgs.find((o) => o.id === this.orgId()) || null);
   readonly orgUsers = computed(() => this.store.state().users.filter((u) => u.orgId === this.orgId()));
+  readonly filteredOrgUsers = computed(() => {
+    const q = this.userQ().trim().toLowerCase();
+    return this.orgUsers().filter((u) => !q || `${u.name} ${u.email} ${u.role}`.toLowerCase().includes(q));
+  });
   readonly activeOwnersCount = computed(() => this.orgUsers().filter((u) => u.active && u.role === 'org_owner').length);
+  readonly orgCreditLots = computed(() => this.store.orgCreditLots(this.orgId()));
   readonly orgLedger = computed(() => this.store.state().ledger.filter((l) => l.orgId === this.orgId()));
+  readonly pagedLedger = computed(() => {
+    const s = this.ledPage() * 15;
+    return this.orgLedger().slice(s, s + 15);
+  });
   readonly orgMonthly = computed(() => this.store.state().monthlyUsage.filter((m) => m.orgId === this.orgId()));
   readonly orgAgents = computed(() => this.store.state().agents.filter((a) => a.orgId === this.orgId()));
   readonly orgAudit = computed(() => this.store.state().audit.filter((a) => a.orgId === this.orgId()));
@@ -601,6 +630,8 @@ export class OrgDetailComponent {
     this.route.paramMap.subscribe((pm) => {
       const id = pm.get('id') || '';
       this.orgId.set(id);
+      this.ledPage.set(0);
+      this.userMenuId.set(null);
       const o = this.store.state().orgs.find((x) => x.id === id);
       if (o) {
         this.editDomains = o.domains.join(', ');
@@ -613,15 +644,29 @@ export class OrgDetailComponent {
     });
   }
 
-  @HostListener('document:keydown.escape')
-  onEsc(): void { this.modal.set(null); }
+  @HostListener('document:click')
+  closeMenus(): void { this.userMenuId.set(null); }
 
-  changeUserRole(userId: string, role: CustomerRole): void {
-    this.store.updateUserRole(userId, role, 'Role changed by support from Org Detail');
+  @HostListener('document:keydown.escape')
+  onEsc(): void { this.modal.set(null); this.userMenuId.set(null); }
+
+  toggleMenu(ev: MouseEvent, id: string): void {
+    ev.stopPropagation();
+    if (this.userMenuId() === id) { this.userMenuId.set(null); return; }
+    const rect = (ev.target as HTMLElement).getBoundingClientRect();
+    this.menuX = Math.max(12, rect.right - 185);
+    this.menuY = rect.bottom + 4;
+    this.userMenuId.set(id);
   }
+
+  expiryActionLabel(a: OnExpiryAction): string {
+    return a === 'auto_renew' ? 'Auto-renew cycle' : a === 'suspend_workspace' ? 'Suspend workspace' : 'Block new dials';
+  }
+
+  changeUserRole(userId: string, role: CustomerRole): void { this.store.updateUserRole(userId, role, 'Role changed in Org Access'); }
   forceReinvite(userId: string): void { this.store.forceReinvite(userId); }
-  resetMfa(userId: string): void { this.store.resetUserMfa(userId, 'MFA reset requested via support'); }
-  toggleUser(userId: string): void { this.store.toggleUserActive(userId, 'Toggled via Org Users & access'); }
+  resetMfa(userId: string): void { this.store.resetUserMfa(userId, 'MFA reset via support'); }
+  toggleUser(userId: string): void { this.store.toggleUserActive(userId, 'Toggled active state'); }
 
   openUnlockAdmin(): void {
     const owner = this.orgUsers().find((u) => u.role === 'org_owner') || this.orgUsers()[0];
@@ -637,22 +682,35 @@ export class OrgDetailComponent {
   openAssignPlan(o: Org): void {
     this.mPlanId = o.planId;
     this.mEffective = 'now';
+    this.mValidUntil = o.accessValidUntil || addDaysIso(30);
     this.mReason = '';
     this.modal.set('assignPlan');
   }
   submitAssignPlan(orgId: string): void {
-    this.store.assignPlanToOrg(orgId, this.mPlanId, this.mEffective, this.mReason);
+    this.store.assignPlanToOrg(orgId, this.mPlanId, this.mEffective, this.mValidUntil || null, this.mReason);
+    this.modal.set(null);
+  }
+
+  openExtendAccess(o: Org): void {
+    this.mValidUntil = addDaysIso(30);
+    this.mOnExpiry = o.onExpiryAction;
+    this.mReason = '';
+    this.modal.set('extendAccess');
+  }
+  submitExtendAccess(orgId: string): void {
+    this.store.extendOrgAccess(orgId, this.mValidUntil, this.mOnExpiry, this.mReason);
     this.modal.set(null);
   }
 
   openCreditModal(kind: 'manual_grant' | 'clawback'): void {
     this.mCreditKind = kind;
     this.mMinutes = kind === 'manual_grant' ? 500 : 200;
+    this.mCreditExpires = addDaysIso(30);
     this.mReason = '';
     this.modal.set('credits');
   }
   submitCredit(orgId: string): void {
-    this.store.requestCreditAdjustment(orgId, this.mCreditKind, this.mMinutes, this.mReason);
+    this.store.requestCreditAdjustment(orgId, this.mCreditKind, this.mMinutes, this.mCreditKind === 'manual_grant' ? (this.mCreditExpires || null) : null, this.mReason);
     this.modal.set(null);
   }
 
@@ -661,8 +719,7 @@ export class OrgDetailComponent {
   }
   marginPct(m: { revenueInr: number; costTelecomInr: number; costSttInr: number; costLlmInr: number; costTtsInr: number; exemptCostInr: number }): string {
     if (!m.revenueInr) return '—';
-    const cost = this.totalCost(m) + m.exemptCostInr;
-    return Math.round(((m.revenueInr - cost) / m.revenueInr) * 100) + '%';
+    return Math.round(((m.revenueInr - this.totalCost(m) - m.exemptCostInr) / m.revenueInr) * 100) + '%';
   }
   barHeight(val: number): number {
     const max = Math.max(1, ...this.orgMonthly().map((m) => Math.max(m.revenueInr, this.totalCost(m) + m.exemptCostInr)));
@@ -684,7 +741,7 @@ export class OrgDetailComponent {
   saveRetention(): void {
     const cur = this.retDraft();
     if (!cur) return;
-    this.store.updateRetention(cur, 'Updated artifact retention windows via Org Detail');
+    this.store.updateRetention(cur, 'Updated retention TTLs');
   }
   runPurge(orgId: string): void {
     this.store.schedulePurge(orgId, this.purgePreview() || 47);
@@ -716,12 +773,8 @@ export class OrgDetailComponent {
   saveOrgSettings(o: Org): void {
     this.store.updateOrgSettings(
       o.id,
-      {
-        domains: this.editDomains.split(',').map((s) => s.trim()).filter(Boolean),
-        ssoMode: this.editSso,
-        accountOwnerStaffId: this.editOwner,
-      },
-      'Updated domains, SSO mode, and account owner'
+      { domains: this.editDomains.split(',').map((s) => s.trim()).filter(Boolean), ssoMode: this.editSso, accountOwnerStaffId: this.editOwner },
+      'Updated workspace config'
     );
   }
 }

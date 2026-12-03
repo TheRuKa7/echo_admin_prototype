@@ -144,9 +144,10 @@ sequenceDiagram
 
 ## 7. Feature Areas & Field Specifications
 
-### 7.1 Organizations & Lifecycle (`#/orgs`, `#/orgs/:id`)
-- **Directory Filters:** Text search (org/domain), Status (`active`, `trial`, `suspended`, `closed`), Type (`customer`, `trial`, `internal`), Plan.
-- **Provisioning Fields (`+ New organization`):** `name`, `domains[]`, `type`, `planId`, `accountOwnerStaffId` (auto-provisions default retention policy and initial `plan_grant` ledger row).
+### 7.1 Organizations, Scale Navigation & Lifecycle (`#/orgs`, `#/orgs/:id`)
+- **Enterprise Scale Search & Navigation:** Global `⌘K` / `Ctrl+K` Command Palette (`CommandPaletteComponent`) searches organizations, user emails, plans, and pages in one keystroke. Directory supports quick-filter chips (`All`, `Expiring ≤ 7d`, `Low balance`, `Trials`, `Suspended`, `Internal`), sort controls (`Name`, `Expiry`, `Balance %`, `Calls 7d`), and configurable server-style pagination (`15 / 25 / 50` per page).
+- **Provisioning Fields (`+ New organization`):** `name`, `domains[]`, `type`, `planId`, `accessValidUntil`, `accountOwnerStaffId` (auto-provisions default retention policy, initial `CreditLot`, and initial `plan_grant` ledger row).
+- **Access Tenure & On-Expiry Enforcement:** Every non-internal org tracks `accessValidUntil` (`YYYY-MM-DD | null`) and `onExpiryAction` (`block_dial` | `suspend_workspace` | `auto_renew`). Staff can adjust tenure anytime via **Extend access**.
 - **Org Settings & Lifecycle:** Editable `domains[]`, `ssoMode` (`Google Workspace`, `Microsoft Entra`, `Email + OTP`), `accountOwnerStaffId`. `Suspend`, `Reactivate`, and `Close` require **typed exact org name confirmation** + mandatory reason.
 
 ### 7.2 Cross-Org User & Access Recovery (`#/users`, `Org -> Users & access`)
@@ -154,10 +155,11 @@ sequenceDiagram
 - **Customer Roles Managed:** `org_owner`, `ops_admin`, `agent_designer`, `campaign_manager`, `followup_specialist`, `billing_admin`, `viewer` (plus `scope` and `viewPii`).
 - **Staff Recovery Actions:** Change customer role (reason required), Deactivate / Reactivate, Force re-invite (`invitePending = true`), Reset MFA (`mfaEnabled = false`), and **Unlock Last Admin** (explicit bypass of customer self-lockout protection when `activeOwnersCount <= 1`).
 
-### 7.3 Plans, Credits & Four-Eyes Approvals (`#/plans`, `#/approvals`, `Org -> Plan & credits`)
-- **Plan Schema:** `name`, `currency` (`INR` / `USD`), `period` (`1_week` / `4_weeks` / `monthly` / `unlimited`), `includedMinutes`, `priceInr`, `overagePolicy` (`block` / `allow` / `exempt`), `blockSizeMinutes`, `blockPriceInr`, `blockCapPerPeriod`, `warnThresholdPct1`, `warnThresholdPct2`.
-- **Credit Rules:**
-  - Grants `<= 1,000` min apply immediately to org `minutesIncluded` and append a `manual_grant` ledger entry.
+### 7.3 Plans, Expiring Credit Lots & Four-Eyes Approvals (`#/plans`, `#/approvals`, `Org -> Plan & credits`)
+- **Plan Schema:** `name`, `currency` (`INR` / `USD`), `period` (`1_week` / `4_weeks` / `monthly` / `unlimited`), `defaultTenureDays`, `creditExpiryRule` (`end_of_period` / `rollover_30d` / `never`), `includedMinutes`, `priceInr`, `overagePolicy` (`block` / `allow` / `exempt`), `blockSizeMinutes`, `blockPriceInr`, `blockCapPerPeriod`, `warnThresholdPct1`, `warnThresholdPct2`.
+- **FIFO Credit Lots:** Plan allocations and manual grants create distinct `CreditLot` records (`source`, `minutesTotal`, `minutesRemaining`, `grantedAt`, `expiresAt`, `status`: `active` | `expiring_soon` | `expired` | `consumed`). Call usage consumes **earliest-expiring lots first (FIFO)** so promotional/trial pools expire predictably without silently burning customer-bought pools first.
+- **Credit & Approval Rules:**
+  - Grants `<= 1,000` min (with optional explicit expiry date) apply immediately to org `minutesIncluded`, append a `manual_grant` ledger entry, and create an expiring `CreditLot`.
   - Grants `> 1,000` min and **all** `clawback` requests enter `approvals` with `status = 'pending'`.
   - Approver **must differ from requester** (`approverStaffId !== requesterStaffId`); rejection preserves balance and logs reason.
 

@@ -11,17 +11,13 @@ import { MockStoreService } from '../data/mock-store.service';
           <h1>Product Analytics</h1>
           <span class="pill pill-indigo">Phase 2 Preview</span>
         </div>
-        <p>Customer console adoption, daily active operators, and upload-to-completion campaign funnel telemetry.</p>
+        <p>PostHog adoption &amp; launch funnels · Caller phones, names, and transcripts scrubbed before ingestion.</p>
       </div>
-    </div>
-
-    <div class="callout" style="margin-bottom:16px">
-      <span><b>PostHog embed · PII masked:</b> All caller phone numbers, contact names, Aadhaar/PAN/GSTIN values, and audio transcripts are scrubbed client-side & at ingestion before events leave Echo.</span>
     </div>
 
     <div class="grid-2">
       <div class="card card-pad">
-        <h3 style="margin:0 0 12px; font-size:14.5px">Daily Active Customer Users (7d avg by Org)</h3>
+        <h3 style="margin:0 0 12px; font-size:14px">Daily Active Customer Users (7d)</h3>
         <div style="display:grid; gap:10px">
           @for (row of dauRows; track row.org) {
             <div>
@@ -36,7 +32,7 @@ import { MockStoreService } from '../data/mock-store.service';
       </div>
 
       <div class="card card-pad">
-        <h3 style="margin:0 0 12px; font-size:14.5px">Campaign Creation Funnel (30d · PostHog)</h3>
+        <h3 style="margin:0 0 12px; font-size:14px">Campaign Launch Funnel (30d)</h3>
         <div style="display:grid; gap:10px">
           @for (f of funnel; track f.step) {
             <div>
@@ -61,9 +57,9 @@ export class AnalyticsComponent {
     { org: 'Acme Logistics', dau: 2, sessions: 4, pct: 10 },
   ];
   readonly funnel = [
-    { step: '1. Opened New Campaign Modal', count: 312, pct: 100 },
-    { step: '2. Uploaded Sheet & Previewed Conversion', count: 274, pct: 88 },
-    { step: '3. Passed Validation & Launched Dial', count: 249, pct: 80 },
-    { step: '4. Campaign Completed & Results Exported', count: 221, pct: 71 },
+    { step: '1. New Campaign modal', count: 312, pct: 100 },
+    { step: '2. Sheet upload & conversion', count: 274, pct: 88 },
+    { step: '3. Validation & dial start', count: 249, pct: 80 },
+    { step: '4. Completed & exported', count: 221, pct: 71 },
   ];
 }

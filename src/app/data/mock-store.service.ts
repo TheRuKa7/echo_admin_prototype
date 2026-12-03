@@ -2,8 +2,10 @@ import { Injectable, computed, effect, signal } from '@angular/core';
 import {
   AdminPermission,
   AdminState,
+  CreditLot,
   CustomerRole,
   LedgerEntry,
+  OnExpiryAction,
   Org,
   OrgStatus,
   OrgType,
@@ -12,9 +14,9 @@ import {
   StaffMember,
   SupportSession,
 } from './models';
-import { ROLE_LABELS, ROLE_PERMISSIONS, createSeedState } from './seed';
+import { ROLE_LABELS, ROLE_PERMISSIONS, addDaysIso, createSeedState } from './seed';
 
-const STORAGE_KEY = 'echo_admin_v1';
+const STORAGE_KEY = 'echo_admin_v2';
 const AUTH_KEY = 'echo_admin_auth_v1';
 
 export interface ToastMsg {
@@ -31,6 +33,7 @@ export class MockStoreService {
   readonly darkMode = signal<boolean>(localStorage.getItem('echo_admin_dark') === '1');
   readonly toasts = signal<ToastMsg[]>([]);
   readonly tick = signal<number>(Date.now());
+  readonly cmdkOpen = signal<boolean>(false);
 
   readonly activeStaff = computed<StaffMember>(() => {
     const list = this.state().staff;
@@ -103,7 +106,7 @@ export class MockStoreService {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as AdminState;
-        if (parsed && Array.isArray(parsed.orgs) && Array.isArray(parsed.plans)) return parsed;
+        if (parsed && Array.isArray(parsed.orgs) && Array.isArray(parsed.creditLots)) return parsed;
       }
     } catch {
       // ignore corrupted storage
@@ -112,10 +115,9 @@ export class MockStoreService {
   }
 
   resetDemo(): void {
-    const fresh = createSeedState();
-    this.state.set(fresh);
+    this.state.set(createSeedState());
     this.activeStaffId.set('st_rushil');
-    this.notify('Demo data restored to default seed');
+    this.notify('Demo data restored');
   }
 
   signIn(): void {
@@ -129,8 +131,7 @@ export class MockStoreService {
   }
 
   can(perm: AdminPermission): boolean {
-    const role = this.activeStaff().role;
-    return ROLE_PERMISSIONS[role].includes(perm);
+    return ROLE_PERMISSIONS[this.activeStaff().role].includes(perm);
   }
 
   isReadOnlyPiiMasked(): boolean {
@@ -138,15 +139,13 @@ export class MockStoreService {
   }
 
   whyDenied(perm: AdminPermission): string {
-    const role = ROLE_LABELS[this.activeStaff().role];
-    return `Action blocked: ${role} lacks "${perm}" permission.`;
+    return `Blocked: ${ROLE_LABELS[this.activeStaff().role]} lacks "${perm}"`;
   }
 
   maskEmail(email: string): string {
     if (!this.isReadOnlyPiiMasked()) return email;
     const [u, d] = email.split('@');
-    if (!d) return '***';
-    return `${u.slice(0, 2)}***@${d}`;
+    return d ? `${u.slice(0, 2)}***@${d}` : '***';
   }
 
   orgName(orgId: string): string {
@@ -159,6 +158,36 @@ export class MockStoreService {
 
   staffName(staffId: string): string {
     return this.state().staff.find((s) => s.id === staffId)?.name || staffId;
+  }
+
+  daysUntil(dateStr: string | null | undefined): number | null {
+    if (!dateStr) return null;
+    const ts = Date.parse(dateStr + 'T23:59:59Z');
+    if (Number.isNaN(ts)) return null;
+    return Math.ceil((ts - Date.now()) / 86_400_000);
+  }
+
+  isExpiringSoon(o: Org): boolean {
+    if (o.type === 'internal' || !o.accessValidUntil) return false;
+    const d = this.daysUntil(o.accessValidUntil);
+    return d !== null && d >= 0 && d <= 7;
+  }
+
+  isAccessExpired(o: Org): boolean {
+    if (o.type === 'internal' || !o.accessValidUntil) return false;
+    const d = this.daysUntil(o.accessValidUntil);
+    return d !== null && d < 0;
+  }
+
+  orgCreditLots(orgId: string): CreditLot[] {
+    return this.state().creditLots
+      .filter((l) => l.orgId === orgId)
+      .sort((a, b) => {
+        if (!a.expiresAt && !b.expiresAt) return 0;
+        if (!a.expiresAt) return 1;
+        if (!b.expiresAt) return -1;
+        return a.expiresAt.localeCompare(b.expiresAt);
+      });
   }
 
   minutesRemaining(o: Org): number {
@@ -182,7 +211,7 @@ export class MockStoreService {
   notify(text: string, tone: 'ok' | 'warn' | 'err' = 'ok'): void {
     const id = 't_' + Math.random().toString(36).slice(2, 8);
     this.toasts.update((list) => [...list, { id, text, tone }]);
-    setTimeout(() => this.dismissToast(id), 3800);
+    setTimeout(() => this.dismissToast(id), 3500);
   }
 
   dismissToast(id: string): void {
@@ -207,10 +236,13 @@ export class MockStoreService {
   }
 
   // --- Orgs ---
-  createOrg(input: { name: string; domain: string; type: OrgType; planId: string; ownerStaffId: string }): Org {
+  createOrg(input: { name: string; domain: string; type: OrgType; planId: string; ownerStaffId: string; accessValidUntil?: string | null }): Org {
     const plan = this.state().plans.find((p) => p.id === input.planId) || this.state().plans[0];
-    const id = 'org_' + input.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 18) + '_' + Math.random().toString(36).slice(2, 5);
+    const id = 'org_' + input.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 16) + '_' + Math.random().toString(36).slice(2, 5);
     const status: OrgStatus = input.type === 'trial' ? 'trial' : 'active';
+    const validUntil = input.type === 'internal'
+      ? null
+      : (input.accessValidUntil || (plan.defaultTenureDays ? addDaysIso(plan.defaultTenureDays) : addDaysIso(30)));
     const org: Org = {
       id,
       name: input.name.trim(),
@@ -221,6 +253,8 @@ export class MockStoreService {
       planId: plan.id,
       accountOwnerStaffId: input.ownerStaffId,
       createdAt: new Date().toISOString().slice(0, 10),
+      accessValidUntil: validUntil,
+      onExpiryAction: input.type === 'trial' ? 'suspend_workspace' : plan.overagePolicy === 'allow' ? 'auto_renew' : 'block_dial',
       minutesIncluded: plan.includedMinutes,
       minutesUsed: 0,
       autoTopUp: plan.overagePolicy === 'allow',
@@ -233,19 +267,24 @@ export class MockStoreService {
       lastAdminUnlocked: false,
     };
     const defaultRet: RetentionPolicy = {
+      orgId: id, recordingsDays: 90, transcriptsDays: 180, uploadsDays: 30, exportsDays: 30, callOutputsDays: 180,
+      legalHold: false, updatedAt: org.createdAt, updatedBy: this.activeStaff().email,
+    };
+    const initLot: CreditLot = {
+      id: 'lot_' + Math.random().toString(36).slice(2, 8),
       orgId: id,
-      recordingsDays: 90,
-      transcriptsDays: 180,
-      uploadsDays: 30,
-      exportsDays: 30,
-      callOutputsDays: 180,
-      legalHold: false,
-      updatedAt: new Date().toISOString().slice(0, 10),
-      updatedBy: this.activeStaff().email,
+      source: 'plan',
+      label: `${plan.name} Initial Pool`,
+      minutesTotal: plan.includedMinutes,
+      minutesRemaining: plan.includedMinutes,
+      grantedAt: org.createdAt,
+      expiresAt: validUntil,
+      status: this.lotStatus(plan.includedMinutes, validUntil),
     };
     this.state.update((st) => ({
       ...st,
       orgs: [org, ...st.orgs],
+      creditLots: [initLot, ...st.creditLots],
       retentionPolicies: [...st.retentionPolicies, defaultRet],
       ledger: [
         {
@@ -254,16 +293,41 @@ export class MockStoreService {
           kind: input.type === 'internal' ? 'exempt_usage' : 'plan_grant',
           minutesDelta: input.type === 'internal' ? 0 : plan.includedMinutes,
           amountInr: plan.priceInr,
+          expiresAt: validUntil,
           actor: this.activeStaff().email,
-          reason: `Initial provisioning on plan ${plan.name}`,
+          reason: `Provisioned on ${plan.name}${validUntil ? ' (valid until ' + validUntil + ')' : ''}`,
           timestamp: new Date().toISOString(),
         },
         ...st.ledger,
       ],
     }));
-    this.pushAudit('org.created', id, org.name, `Created on ${plan.name}`);
-    this.notify(`Created workspace "${org.name}"`);
+    this.pushAudit('org.created', id, org.name, `Plan ${plan.name}, valid until ${validUntil || 'Unlimited'}`);
+    this.notify(`Created "${org.name}"`);
     return org;
+  }
+
+  private lotStatus(rem: number, expiresAt: string | null): CreditLot['status'] {
+    if (rem <= 0) return 'consumed';
+    const d = this.daysUntil(expiresAt);
+    if (d !== null && d < 0) return 'expired';
+    if (d !== null && d <= 7) return 'expiring_soon';
+    return 'active';
+  }
+
+  extendOrgAccess(orgId: string, newDate: string, onExpiryAction: OnExpiryAction, reason: string): void {
+    this.state.update((st) => ({
+      ...st,
+      orgs: st.orgs.map((o) =>
+        o.id === orgId ? { ...o, accessValidUntil: newDate, onExpiryAction, status: o.status === 'suspended' ? 'active' : o.status } : o
+      ),
+      creditLots: st.creditLots.map((l) =>
+        l.orgId === orgId && l.minutesRemaining > 0 && l.expiresAt
+          ? { ...l, expiresAt: newDate, status: this.lotStatus(l.minutesRemaining, newDate) }
+          : l
+      ),
+    }));
+    this.pushAudit('org.access.extended', orgId, `${newDate} (${onExpiryAction})`, reason);
+    this.notify(`Access extended to ${newDate}`);
   }
 
   updateOrgSettings(orgId: string, patch: { domains?: string[]; ssoMode?: Org['ssoMode']; accountOwnerStaffId?: string; status?: OrgStatus }, reason: string): void {
@@ -272,7 +336,7 @@ export class MockStoreService {
       orgs: st.orgs.map((o) => (o.id === orgId ? { ...o, ...patch } : o)),
     }));
     this.pushAudit('org.settings.updated', orgId, patch.status ? `status -> ${patch.status}` : 'Org config', reason);
-    this.notify('Organization settings saved');
+    this.notify('Organization updated');
   }
 
   // --- Users ---
@@ -284,7 +348,7 @@ export class MockStoreService {
       users: st.users.map((x) => (x.id === userId ? { ...x, role } : x)),
     }));
     this.pushAudit('user.role.updated', u.orgId, `${u.email} -> ${role}`, reason);
-    this.notify(`Updated ${u.name} to ${role}`);
+    this.notify(`${u.name} -> ${role}`);
   }
 
   toggleUserActive(userId: string, reason: string): void {
@@ -317,8 +381,8 @@ export class MockStoreService {
       ...st,
       users: st.users.map((x) => (x.id === userId ? { ...x, invitePending: true } : x)),
     }));
-    this.pushAudit('user.reinvite.forced', u.orgId, u.email, 'Staff re-sent workspace onboarding link');
-    this.notify(`Re-invite link sent to ${u.email}`);
+    this.pushAudit('user.reinvite.forced', u.orgId, u.email, 'Support sent invite link');
+    this.notify(`Re-invite sent to ${u.email}`);
   }
 
   unlockLastAdmin(orgId: string, targetEmail: string, reason: string): void {
@@ -328,7 +392,7 @@ export class MockStoreService {
       users: st.users.map((u) => (u.orgId === orgId && u.email === targetEmail ? { ...u, active: true, role: 'org_owner' } : u)),
     }));
     this.pushAudit('org.last_admin.unlocked', orgId, targetEmail, reason);
-    this.notify(`Last-admin recovery unlocked for ${targetEmail}`, 'warn');
+    this.notify(`Unlocked owner ${targetEmail}`, 'warn');
   }
 
   // --- Plans & Credits ---
@@ -338,13 +402,28 @@ export class MockStoreService {
       ...st,
       plans: exists ? st.plans.map((p) => (p.id === plan.id ? plan : p)) : [...st.plans, plan],
     }));
-    this.pushAudit(exists ? 'plan.updated' : 'plan.created', 'global', plan.name, `Price ${this.fmtInr(plan.priceInr)}, ${plan.includedMinutes} min`);
-    this.notify(`Plan "${plan.name}" saved`);
+    this.pushAudit(exists ? 'plan.updated' : 'plan.created', 'global', plan.name, `${plan.includedMinutes}m / ${plan.defaultTenureDays ?? '∞'}d`);
+    this.notify(`Saved "${plan.name}"`);
   }
 
-  assignPlanToOrg(orgId: string, planId: string, effective: 'now' | 'next_period', reason: string): void {
+  assignPlanToOrg(orgId: string, planId: string, effective: 'now' | 'next_period', accessValidUntil: string | null, reason: string): void {
     const plan = this.state().plans.find((p) => p.id === planId);
     if (!plan) return;
+    const validDate = accessValidUntil ?? (plan.defaultTenureDays ? addDaysIso(plan.defaultTenureDays) : null);
+    const newLot: CreditLot | null = effective === 'now'
+      ? {
+          id: 'lot_' + Math.random().toString(36).slice(2, 8),
+          orgId,
+          source: 'plan',
+          label: `${plan.name} Pool`,
+          minutesTotal: plan.includedMinutes,
+          minutesRemaining: plan.includedMinutes,
+          grantedAt: new Date().toISOString().slice(0, 10),
+          expiresAt: validDate,
+          status: this.lotStatus(plan.includedMinutes, validDate),
+        }
+      : null;
+
     this.state.update((st) => ({
       ...st,
       orgs: st.orgs.map((o) =>
@@ -352,11 +431,13 @@ export class MockStoreService {
           ? {
               ...o,
               planId: plan.id,
-              minutesIncluded: effective === 'now' ? plan.includedMinutes : o.minutesIncluded,
+              accessValidUntil: validDate ?? o.accessValidUntil,
+              minutesIncluded: effective === 'now' ? o.minutesIncluded + plan.includedMinutes : o.minutesIncluded,
               autoTopUp: plan.overagePolicy === 'allow',
             }
           : o
       ),
+      creditLots: newLot ? [newLot, ...st.creditLots] : st.creditLots,
       ledger:
         effective === 'now'
           ? [
@@ -366,19 +447,26 @@ export class MockStoreService {
                 kind: 'plan_grant',
                 minutesDelta: plan.includedMinutes,
                 amountInr: plan.priceInr,
+                expiresAt: validDate,
                 actor: this.activeStaff().email,
-                reason: `Assigned plan ${plan.name} (effective now): ${reason}`,
+                reason: `Assigned ${plan.name} (valid ${validDate || 'unlimited'}): ${reason}`,
                 timestamp: new Date().toISOString(),
               },
               ...st.ledger,
             ]
           : st.ledger,
     }));
-    this.pushAudit('org.plan.assigned', orgId, `${plan.name} (${effective})`, reason);
-    this.notify(`Assigned ${plan.name} to ${this.orgName(orgId)}`);
+    this.pushAudit('org.plan.assigned', orgId, `${plan.name} (until ${validDate || '∞'})`, reason);
+    this.notify(`Assigned ${plan.name}`);
   }
 
-  requestCreditAdjustment(orgId: string, kind: 'manual_grant' | 'clawback', minutes: number, reason: string): 'applied' | 'queued' {
+  requestCreditAdjustment(
+    orgId: string,
+    kind: 'manual_grant' | 'clawback',
+    minutes: number,
+    expiresAt: string | null,
+    reason: string
+  ): 'applied' | 'queued' {
     const me = this.activeStaff();
     const needsApproval = kind === 'clawback' || minutes > 1000;
     if (needsApproval) {
@@ -387,6 +475,7 @@ export class MockStoreService {
         orgId,
         kind,
         minutes,
+        expiresAt,
         reason,
         requesterStaffId: me.id,
         requesterName: me.name,
@@ -395,27 +484,39 @@ export class MockStoreService {
       };
       this.state.update((st) => ({ ...st, approvals: [apr, ...st.approvals] }));
       this.pushAudit('credits.approval.requested', orgId, `${kind === 'manual_grant' ? '+' : '-'}${minutes} min`, reason);
-      this.notify(`Queued in Approvals (requires second reviewer)`, 'warn');
+      this.notify(`Queued for second-person approval`, 'warn');
       return 'queued';
     }
-    const delta = minutes;
     const entry: LedgerEntry = {
       id: 'led_' + Math.random().toString(36).slice(2, 8),
       orgId,
       kind: 'manual_grant',
-      minutesDelta: delta,
+      minutesDelta: minutes,
       amountInr: 0,
+      expiresAt,
       actor: me.email,
       reason,
       timestamp: new Date().toISOString(),
     };
+    const lot: CreditLot = {
+      id: 'lot_' + Math.random().toString(36).slice(2, 8),
+      orgId,
+      source: 'grant',
+      label: reason.slice(0, 32) || 'Manual Credit Grant',
+      minutesTotal: minutes,
+      minutesRemaining: minutes,
+      grantedAt: new Date().toISOString().slice(0, 10),
+      expiresAt,
+      status: this.lotStatus(minutes, expiresAt),
+    };
     this.state.update((st) => ({
       ...st,
-      orgs: st.orgs.map((o) => (o.id === orgId ? { ...o, minutesIncluded: o.minutesIncluded + delta } : o)),
+      orgs: st.orgs.map((o) => (o.id === orgId ? { ...o, minutesIncluded: o.minutesIncluded + minutes } : o)),
+      creditLots: [lot, ...st.creditLots],
       ledger: [entry, ...st.ledger],
     }));
-    this.pushAudit('credits.granted', orgId, `+${minutes} min`, reason);
-    this.notify(`Granted +${this.fmtNum(minutes)} minutes to ${this.orgName(orgId)}`);
+    this.pushAudit('credits.granted', orgId, `+${minutes} min${expiresAt ? ' (exp ' + expiresAt + ')' : ''}`, reason);
+    this.notify(`Granted +${this.fmtNum(minutes)} min`);
     return 'applied';
   }
 
@@ -433,9 +534,24 @@ export class MockStoreService {
             kind: apr.kind,
             minutesDelta: delta,
             amountInr: 0,
+            expiresAt: apr.expiresAt ?? null,
             actor: `${me.email} (approved ${apr.requesterName})`,
             reason: apr.reason,
             timestamp: new Date().toISOString(),
+          }
+        : null;
+    const newLot: CreditLot | null =
+      decision === 'approved' && apr.kind === 'manual_grant'
+        ? {
+            id: 'lot_' + Math.random().toString(36).slice(2, 8),
+            orgId: apr.orgId,
+            source: 'grant',
+            label: apr.reason.slice(0, 32) || 'Approved Grant',
+            minutesTotal: apr.minutes,
+            minutesRemaining: apr.minutes,
+            grantedAt: new Date().toISOString().slice(0, 10),
+            expiresAt: apr.expiresAt ?? null,
+            status: this.lotStatus(apr.minutes, apr.expiresAt ?? null),
           }
         : null;
 
@@ -452,6 +568,7 @@ export class MockStoreService {
               o.id === apr.orgId ? { ...o, minutesIncluded: Math.max(0, o.minutesIncluded + delta) } : o
             )
           : st.orgs,
+      creditLots: newLot ? [newLot, ...st.creditLots] : st.creditLots,
       ledger: led ? [led, ...st.ledger] : st.ledger,
     }));
     this.pushAudit(`credits.approval.${decision}`, apr.orgId, `${delta > 0 ? '+' : ''}${delta} min`, note || apr.reason);
@@ -466,7 +583,7 @@ export class MockStoreService {
       retentionPolicies: st.retentionPolicies.map((r) => (r.orgId === policy.orgId ? updated : r)),
     }));
     this.pushAudit('retention.policy.updated', policy.orgId, `Legal hold: ${policy.legalHold}`, reason);
-    this.notify('Retention policy updated');
+    this.notify('Retention policy saved');
   }
 
   schedulePurge(orgId: string, previewCount: number): void {
@@ -486,7 +603,7 @@ export class MockStoreService {
     };
     this.state.update((st) => ({ ...st, purgeJobs: [job, ...st.purgeJobs] }));
     this.pushAudit(blocked ? 'retention.purge.blocked' : 'retention.purge.run', orgId, `${job.itemsDeleted} artifacts`, blocked ? 'Legal Hold active' : 'Manual purge triggered by staff');
-    this.notify(blocked ? 'Purge blocked by Legal Hold' : `Purged ${previewCount} expired artifacts`, blocked ? 'warn' : 'ok');
+    this.notify(blocked ? 'Purge blocked by Legal Hold' : `Purged ${previewCount} artifacts`, blocked ? 'warn' : 'ok');
   }
 
   // --- Support Sessions & Exempt Calling ---
@@ -543,8 +660,8 @@ export class MockStoreService {
       updatedAt: new Date().toISOString().slice(0, 10),
     };
     this.state.update((st) => ({ ...st, agents: [ag, ...st.agents] }));
-    this.pushAudit('support_session.agent_created', orgId, `${ag.name} (${template})`, 'Created in active support session');
-    this.notify(`Created draft agent "${ag.name}" for ${this.orgName(orgId)}`);
+    this.pushAudit('support_session.agent_created', orgId, `${ag.name} (${template})`, 'Created in support session');
+    this.notify(`Draft agent "${ag.name}" created`);
   }
 
   runExemptTestCall(orgId: string, agentName: string, durationMin = 3): void {
@@ -560,7 +677,7 @@ export class MockStoreService {
       amountInr: 0,
       internalCostInr: costInr,
       actor: me.email,
-      reason: `Support test call on ${agentName} (billing_exempt: 0 customer min, ${this.fmtInr(costInr)} internal cost)`,
+      reason: `Exempt test call: ${agentName} (0 customer min · ${this.fmtInr(costInr)} internal)`,
       timestamp: new Date().toISOString(),
     };
     this.state.update((st) => ({
@@ -570,11 +687,10 @@ export class MockStoreService {
         ? st.sessions.map((s) => (s.id === active.id ? { ...s, testCallsRun: s.testCallsRun + 1 } : s))
         : st.sessions,
     }));
-    this.pushAudit('support_session.test_call_exempt', orgId, `${agentName} (${durationMin}m, ${this.fmtInr(costInr)} cost)`, 'billing_exempt -> customer balance untouched', true);
-    this.notify(`Exempt test call logged: 0 customer min · ${this.fmtInr(costInr)} internal cost`);
+    this.pushAudit('support_session.test_call_exempt', orgId, `${agentName} (${durationMin}m)`, 'billing_exempt -> 0 customer min', true);
+    this.notify(`Exempt call logged: 0 min billed · ${this.fmtInr(costInr)} cost`);
   }
 
-  // --- Phase 2 Feature Flags ---
   updateFlag(key: string, patch: { enabled?: boolean; rolloutPct?: number; targetOrgIds?: string[] }): void {
     const me = this.activeStaff();
     this.state.update((st) => ({
@@ -584,7 +700,7 @@ export class MockStoreService {
       ),
     }));
     this.pushAudit('feature_flag.updated', 'global', key, JSON.stringify(patch));
-    this.notify(`Feature flag "${key}" updated`);
+    this.notify(`Updated "${key}"`);
   }
 
   downloadCsv(filename: string, headers: string[], rows: (string | number | boolean)[][]): void {
