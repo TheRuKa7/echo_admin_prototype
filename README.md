@@ -5,6 +5,7 @@ Standalone internal super-admin & operations console prototype for **Echo** (`Co
 - **Live Demo:** https://theruka7.github.io/echo_admin_prototype/
 - **Customer Console Prototype:** https://theruka7.github.io/echo_prototype/
 - **Product Requirements Document:** [docs/PRD.md](docs/PRD.md)
+- **Full System Context & Architecture Reference:** [docs/FULL_CONTEXT.md](docs/FULL_CONTEXT.md)
 
 ## Features Included
 - **Staff Auth & RBAC:** Google Workspace (`@cognilix.ai`) SSO + 6-digit MFA gate, live `Acting as` switcher across 5 staff roles (`super_admin`, `support`, `billing_ops`, `solutions_engineer`, `read_only`).
