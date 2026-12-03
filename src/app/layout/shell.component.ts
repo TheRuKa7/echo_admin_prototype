@@ -1,0 +1,195 @@
+import { Component, computed, inject } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { MockStoreService } from '../data/mock-store.service';
+import { ROLE_LABELS } from '../data/seed';
+
+interface NavGroup {
+  label: string;
+  preview?: boolean;
+  items: { label: string; path: string; badge?: () => number | null }[];
+}
+
+@Component({
+  selector: 'app-shell',
+  standalone: true,
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, FormsModule],
+  template: `
+    <div class="app-wrap">
+      <aside class="sidebar">
+        <div class="sb-brand">
+          <span class="logo-dot">E</span>
+          <div>
+            <div class="sb-name">Echo Admin</div>
+            <div class="sb-sub">Cognilix Internal</div>
+          </div>
+        </div>
+
+        <nav class="sb-nav">
+          @for (g of groups; track g.label) {
+            <div class="sb-group">
+              <div class="sb-group-head">
+                <span>{{ g.label }}</span>
+                @if (g.preview) { <span class="pill pill-indigo" style="font-size:10px; padding:1px 6px">Preview</span> }
+              </div>
+              @for (it of g.items; track it.path) {
+                <a class="sb-link" [routerLink]="it.path" routerLinkActive="active">
+                  <span>{{ it.label }}</span>
+                  @if (it.badge && it.badge(); as cnt) {
+                    <span class="sb-badge">{{ cnt }}</span>
+                  }
+                </a>
+              }
+            </div>
+          }
+        </nav>
+
+        <div class="sb-foot">
+          <div class="muted" style="font-size:11.5px">Customer app link</div>
+          <a href="https://theruka7.github.io/echo_prototype/" target="_blank" rel="noopener" style="font-size:12px; font-weight:550">Echo Console ↗</a>
+        </div>
+      </aside>
+
+      <div class="main-col">
+        <header class="topbar">
+          <div class="tb-left">
+            <span class="pill pill-indigo" style="font-weight:700; letter-spacing:0.04em">STAFF CONSOLE</span>
+            <span class="muted" style="font-size:12px">Shared Echo Backend · Isolated Staff Origin</span>
+          </div>
+
+          <div class="tb-right">
+            <label class="acting-box" title="Simulate different Cognilix staff RBAC permissions">
+              <span class="muted">Acting as</span>
+              <select class="sel tb-sel" [ngModel]="store.activeStaffId()" (ngModelChange)="onSwitchStaff($event)">
+                @for (s of store.state().staff; track s.id) {
+                  <option [value]="s.id">{{ s.name }} · {{ roleLabels[s.role] }}</option>
+                }
+              </select>
+            </label>
+
+            <button class="btn btn-sm" (click)="store.darkMode.set(!store.darkMode())" [title]="store.darkMode() ? 'Switch to light theme' : 'Switch to dark theme'">
+              {{ store.darkMode() ? 'Light' : 'Dark' }}
+            </button>
+            <button class="btn btn-sm" (click)="store.resetDemo()" title="Restore default seeded demo data">Reset demo data</button>
+            <button class="btn btn-sm" (click)="logout()">Sign out</button>
+          </div>
+        </header>
+
+        @if (store.activeSession(); as sess) {
+          <div class="session-banner" role="status">
+            <div>
+              <strong>Active Support Session: {{ store.orgName(sess.orgId) }}</strong>
+              <span style="margin-left:8px">Expires in <b class="mono">{{ formatCountdown(store.sessionRemainingSec()) }}</b></span>
+              <span style="margin-left:8px; opacity:0.85">· Reason: "{{ sess.reason }}" · All test calls are <code>billing_exempt</code></span>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center">
+              <a class="btn btn-sm" href="https://theruka7.github.io/echo_prototype/" target="_blank" rel="noopener">Open workspace in Echo ↗</a>
+              <button class="btn btn-sm btn-danger" (click)="store.endSupportSession()">End session</button>
+            </div>
+          </div>
+        }
+
+        <main class="content">
+          <router-outlet />
+        </main>
+      </div>
+    </div>
+
+    <div class="toast-stack" aria-live="polite">
+      @for (t of store.toasts(); track t.id) {
+        <div class="toast" [class.toast-warn]="t.tone === 'warn'" [class.toast-err]="t.tone === 'err'">
+          <span>{{ t.text }}</span>
+          <button class="toast-x" (click)="store.dismissToast(t.id)">×</button>
+        </div>
+      }
+    </div>
+  `,
+  styles: [`
+    .app-wrap { display: flex; min-height: 100vh; background: var(--ds-bg); }
+    .sidebar { width: 236px; flex-shrink: 0; background: var(--ds-sidebar); border-right: 1px solid var(--ds-border); display: flex; flex-direction: column; padding: 14px 10px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+    .sb-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; border-bottom: 1px solid var(--ds-border); margin-bottom: 10px; }
+    .logo-dot { width: 28px; height: 28px; border-radius: 7px; background: var(--admin-accent); color: var(--admin-accent-ink); font-weight: 800; display: grid; place-items: center; font-size: 14px; }
+    .sb-name { font-weight: 700; font-size: 14px; }
+    .sb-sub { font-size: 11px; color: var(--ds-text-muted); }
+    .sb-nav { display: grid; gap: 14px; flex: 1; align-content: start; }
+    .sb-group-head { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 4px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ds-text-muted); }
+    .sb-link { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-radius: 7px; color: var(--ds-text-2); font-size: 13px; font-weight: 500; text-decoration: none; }
+    .sb-link:hover { background: var(--ds-hover); color: var(--ds-text); text-decoration: none; }
+    .sb-link.active { background: var(--admin-accent-soft); color: var(--admin-accent); font-weight: 600; }
+    .sb-badge { background: var(--warn-soft); color: var(--warn); border: 1px solid rgba(180,83,9,0.28); border-radius: 999px; font-size: 11px; font-weight: 700; padding: 0 7px; }
+    .sb-foot { padding: 12px 8px 4px; border-top: 1px solid var(--ds-border); display: grid; gap: 3px; }
+
+    .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .topbar { min-height: 52px; border-bottom: 1px solid var(--ds-border); background: var(--ds-surface); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 22px; flex-wrap: wrap; }
+    .tb-left, .tb-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .acting-box { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+    .tb-sel { padding: 4px 8px; font-size: 12px; width: auto; min-width: 215px; }
+
+    .session-banner { background: var(--amber-bg); border-bottom: 1px solid var(--amber-border); color: var(--amber-ink); padding: 9px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12.5px; }
+    .content { padding: 20px 24px 36px; max-width: 1380px; width: 100%; }
+
+    .toast-stack { position: fixed; right: 18px; bottom: 18px; display: grid; gap: 8px; z-index: 1000; }
+    .toast { background: var(--ds-text); color: var(--ds-text-inverse); padding: 9px 14px; border-radius: 8px; font-size: 12.5px; display: flex; align-items: center; gap: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.22); }
+    .toast-warn { background: #92400e; color: #fffbeb; }
+    .toast-err { background: #991b1b; color: #fef2f2; }
+    .toast-x { border: none; background: transparent; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; }
+  `],
+})
+export class ShellComponent {
+  readonly store = inject(MockStoreService);
+  private readonly router = inject(Router);
+  readonly roleLabels = ROLE_LABELS;
+
+  readonly groups: NavGroup[] = [
+    {
+      label: 'Operate',
+      items: [
+        { label: 'Overview', path: '/overview' },
+        { label: 'Organizations', path: '/orgs' },
+        { label: 'Users', path: '/users' },
+        { label: 'Support sessions', path: '/sessions', badge: () => (this.store.activeSession() ? 1 : null) },
+      ],
+    },
+    {
+      label: 'Commercial',
+      items: [
+        { label: 'Plans', path: '/plans' },
+        { label: 'Billing & usage', path: '/billing' },
+        { label: 'Approvals', path: '/approvals', badge: () => this.store.pendingApprovalsCount() || null },
+      ],
+    },
+    {
+      label: 'Governance',
+      items: [
+        { label: 'Data retention', path: '/retention' },
+        { label: 'Audit log', path: '/audit' },
+        { label: 'Staff & roles', path: '/staff' },
+      ],
+    },
+    {
+      label: 'Phase 2',
+      preview: true,
+      items: [
+        { label: 'Feature flags', path: '/flags' },
+        { label: 'Product analytics', path: '/analytics' },
+      ],
+    },
+  ];
+
+  onSwitchStaff(staffId: string): void {
+    this.store.activeStaffId.set(staffId);
+    const s = this.store.activeStaff();
+    this.store.notify(`Acting as ${s.name} (${ROLE_LABELS[s.role]})`);
+  }
+
+  formatCountdown(sec: number): string {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  logout(): void {
+    this.store.signOut();
+    this.router.navigateByUrl('/login');
+  }
+}
