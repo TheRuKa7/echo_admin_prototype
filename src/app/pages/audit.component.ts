@@ -4,11 +4,12 @@ import { RouterLink } from '@angular/router';
 import { MockStoreService } from '../data/mock-store.service';
 import { OrgPickerComponent } from '../shared/org-picker.component';
 import { PagerComponent } from '../shared/pager.component';
+import { FilterBarComponent, FilterChip } from '../shared/filter-bar.component';
 
 @Component({
   selector: 'app-audit',
   standalone: true,
-  imports: [FormsModule, RouterLink, OrgPickerComponent, PagerComponent],
+  imports: [FormsModule, RouterLink, OrgPickerComponent, PagerComponent, FilterBarComponent],
   template: `
     <div class="page-head">
       <div>
@@ -21,30 +22,47 @@ import { PagerComponent } from '../shared/pager.component';
       @if (store.can('audit.export')) { <button class="btn btn-primary" (click)="exportCsv()">Export CSV</button> }
     </div>
 
-    <div class="toolbar">
-      <input class="inp" [ngModel]="q()" (ngModelChange)="q.set($event); page.set(0)" placeholder="Search action, actor, or target…" />
-      <select class="sel" [ngModel]="windowFilter()" (ngModelChange)="windowFilter.set($event); page.set(0)">
-        <option value="all">Window: All (seeded)</option>
-        <option value="24h">Window: Last 24 hours</option>
-        <option value="7d">Window: Last 7 days</option>
-        <option value="30d">Window: Last 30 days</option>
-      </select>
-      <select class="sel" [ngModel]="category()" (ngModelChange)="category.set($event); page.set(0)">
-        <option value="">All categories</option>
-        <option value="session">Support sessions & portal</option>
-        <option value="user">Users & RBAC</option>
-        <option value="org">Orgs & tenure</option>
-        <option value="credits">Plans & credits</option>
-        <option value="retention">Retention & legal hold</option>
-        <option value="flag">Feature flags</option>
-        <option value="change">Approvals & changes</option>
-      </select>
-      <app-org-picker mode="single" [allowAll]="true" [allowGlobal]="true" [value]="fOrg()" (valueChange)="fOrg.set($event); page.set(0)" placeholder="Filter organization…" />
+    <app-filter-bar
+      [showViews]="false"
+      [query]="q()"
+      placeholder="Search action, actor, org, or target…"
+      [activeFiltersCount]="filterChips().length"
+      [chips]="filterChips()"
+      (queryChange)="q.set($event); page.set(0)"
+      (removeChip)="removeChip($event)"
+      (clearAll)="clear()"
+    >
+      <div class="field">
+        <label>Time window</label>
+        <select class="sel" [ngModel]="windowFilter()" (ngModelChange)="windowFilter.set($event); page.set(0)">
+          <option value="all">All (seeded)</option>
+          <option value="24h">Last 24 hours</option>
+          <option value="7d">Last 7 days</option>
+          <option value="30d">Last 30 days</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Category</label>
+        <select class="sel" [ngModel]="category()" (ngModelChange)="category.set($event); page.set(0)">
+          <option value="">All categories</option>
+          <option value="session">Support sessions & portal</option>
+          <option value="user">Users & RBAC</option>
+          <option value="org">Orgs & tenure</option>
+          <option value="credits">Plans & credits</option>
+          <option value="retention">Retention & legal hold</option>
+          <option value="flag">Feature flags</option>
+          <option value="change">Approvals & changes</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Organization</label>
+        <app-org-picker mode="single" [allowAll]="true" [allowGlobal]="true" [value]="fOrg()" (valueChange)="fOrg.set($event); page.set(0)" placeholder="Filter organization…" />
+      </div>
       <label style="display:flex; align-items:center; gap:6px; font-size:12.5px">
         <input type="checkbox" [ngModel]="onlyPii()" (ngModelChange)="onlyPii.set($event); page.set(0)" />
         PII viewed only
       </label>
-    </div>
+    </app-filter-bar>
 
     <div class="card">
       <div class="scroll-x">
@@ -88,6 +106,32 @@ export class AuditComponent {
   onlyPii = signal(false);
   page = signal(0);
   pageSize = signal(15);
+
+  readonly filterChips = computed<FilterChip[]>(() => {
+    const out: FilterChip[] = [];
+    if (this.windowFilter() !== 'all') out.push({ key: 'window', label: `Window: ${this.windowFilter()}` });
+    if (this.category()) out.push({ key: 'cat', label: `Category: ${this.category()}` });
+    if (this.fOrg()) out.push({ key: 'org', label: `Org: ${this.fOrg()}` });
+    if (this.onlyPii()) out.push({ key: 'pii', label: 'PII viewed only' });
+    return out;
+  });
+
+  removeChip(key: string): void {
+    if (key === 'window') this.windowFilter.set('all');
+    if (key === 'cat') this.category.set('');
+    if (key === 'org') this.fOrg.set('');
+    if (key === 'pii') this.onlyPii.set(false);
+    this.page.set(0);
+  }
+
+  clear(): void {
+    this.q.set('');
+    this.windowFilter.set('all');
+    this.category.set('');
+    this.fOrg.set('');
+    this.onlyPii.set(false);
+    this.page.set(0);
+  }
 
   readonly filtered = computed(() => {
     const query = this.q().trim().toLowerCase();

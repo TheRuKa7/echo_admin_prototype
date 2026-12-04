@@ -5,6 +5,7 @@ import { CustomerRole, CustomerUser } from '../data/models';
 import { MockStoreService } from '../data/mock-store.service';
 import { CUSTOMER_ROLE_LABELS } from '../data/seed';
 import { PagerComponent } from '../shared/pager.component';
+import { FilterBarComponent, FilterChip } from '../shared/filter-bar.component';
 
 interface UserRow {
   u: CustomerUser;
@@ -16,7 +17,7 @@ interface UserRow {
 @Component({
   selector: 'app-users',
   standalone: true,
-  imports: [FormsModule, RouterLink, PagerComponent],
+  imports: [FormsModule, RouterLink, PagerComponent, FilterBarComponent],
   template: `
     <div class="page-head">
       <div>
@@ -24,46 +25,74 @@ interface UserRow {
           <h1>Users</h1>
           <span class="scale-badge">Indexed: {{ store.fmtNum(store.indexStats.totalUsers) }} users · ~{{ store.indexStats.queryLatencyMs }}ms</span>
         </div>
-        <p>{{ rows().length }} interactive memberships across internal and customer orgs · Structured search + column filters + quick-peek inspector.</p>
+        <p>{{ rows().length }} interactive memberships across internal and customer orgs.</p>
       </div>
       <div class="head-actions">
-        @if (hasFilters()) { <button class="btn" (click)="clear()">Clear filters</button> }
         <button class="btn" (click)="exportCsv(filtered(), 'echo_admin_users_filtered.csv')">Export CSV</button>
       </div>
     </div>
 
-    <div class="saved-bar">
-      <span class="muted" style="font-size:11.5px; font-weight:600">Saved views:</span>
-      <button type="button" class="chip" [class.on]="!activeViewId()" (click)="clear()">All ({{ rows().length }})</button>
-      @for (v of userViews(); track v.id) {
-        <button type="button" class="chip" [class.on]="activeViewId() === v.id" (click)="applyView(v)">
-          <span>{{ v.name }}</span>
-          <span class="chip-del" title="Remove view" (click)="$event.stopPropagation(); store.deleteView(v.id)">×</span>
-        </button>
-      }
-      @if (!savingView()) {
-        <button type="button" class="btn btn-sm" (click)="savingView.set(true)">+ Save view</button>
-      } @else {
-        <span style="display:inline-flex; gap:5px; align-items:center">
-          <input class="inp" style="width:150px; padding:3px 8px; font-size:12px" [(ngModel)]="newViewName" placeholder="View name…" (keydown.enter)="confirmSaveView()" />
-          <button type="button" class="btn btn-sm btn-primary" (click)="confirmSaveView()">Save</button>
-          <button type="button" class="btn btn-sm" (click)="savingView.set(false)">×</button>
-        </span>
-      }
-    </div>
-
-    <div class="toolbar">
-      <input class="inp" style="min-width:340px" [ngModel]="q()" (ngModelChange)="q.set($event); activeViewId.set(null); page.set(0)" placeholder="Quick query (e.g. mfa:off role:org_admin domain:moglix status:pending)…" />
-    </div>
-
-    <div class="q-hint">
-      <span>Tokens:</span>
-      <code (click)="appendToken('mfa:off')">mfa:off</code>
-      <code (click)="appendToken('role:org_admin')">role:org_admin</code>
-      <code (click)="appendToken('status:pending')">status:pending</code>
-      <code (click)="appendToken('tier:paid')">tier:paid</code>
-      <code (click)="appendToken('domain:moglix')">domain:moglix</code>
-    </div>
+    <app-filter-bar
+      allLabel="Views: All ({{ rows().length }})"
+      [views]="userViews()"
+      [activeViewId]="activeViewId()"
+      [query]="q()"
+      placeholder="Search ID, name, email, or mfa:off role:org_admin status:pending…"
+      [activeFiltersCount]="filterChips().length"
+      [chips]="filterChips()"
+      (queryChange)="q.set($event); activeViewId.set(null); page.set(0)"
+      (selectView)="onSelectView($event)"
+      (saveView)="onSaveView($event)"
+      (removeChip)="removeChip($event)"
+      (clearAll)="clear()"
+    >
+      <div class="field">
+        <label>Org ID</label>
+        <input class="inp" [ngModel]="fOrg()" (ngModelChange)="fOrg.set($event); page.set(0)" placeholder="org_…" />
+      </div>
+      <div class="field">
+        <label>Org type</label>
+        <select class="sel" [ngModel]="fKind()" (ngModelChange)="fKind.set($event); page.set(0)">
+          <option value="">All</option>
+          <option value="internal">Internal</option>
+          <option value="customer">Customer</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Plan status</label>
+        <select class="sel" [ngModel]="fTier()" (ngModelChange)="fTier.set($event); page.set(0)">
+          <option value="">All</option>
+          <option value="free">Free</option>
+          <option value="trial">Trial</option>
+          <option value="paid">Paid</option>
+          <option value="internal">Internal</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Role</label>
+        <select class="sel" [ngModel]="fRole()" (ngModelChange)="fRole.set($event); page.set(0)">
+          <option value="">All roles</option>
+          @for (r of roles; track r) { <option [value]="r">{{ roleLabels[r] }}</option> }
+        </select>
+      </div>
+      <div class="field">
+        <label>Status</label>
+        <select class="sel" [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event); page.set(0)">
+          <option value="">All</option>
+          <option value="active">Active</option>
+          <option value="pending">Invite pending</option>
+          <option value="inactive">Inactive</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>MFA</label>
+        <select class="sel" [ngModel]="fMfa()" (ngModelChange)="fMfa.set($event); page.set(0)">
+          <option value="">Any</option>
+          <option value="on">Enabled</option>
+          <option value="off">Disabled</option>
+        </select>
+      </div>
+    </app-filter-bar>
 
     <div class="card">
       <div class="scroll-x">
@@ -72,34 +101,6 @@ interface UserRow {
             <tr>
               <th style="width:32px"><input type="checkbox" [checked]="allPagedSelected()" (change)="toggleAllPaged()" title="Select page rows" /></th>
               <th>User ID</th><th>Email</th><th>Org ID</th><th>Org type</th><th>Plan status</th><th>Role</th><th>Status</th><th></th>
-            </tr>
-            <tr class="filter-row">
-              <th></th>
-              <th><input class="inp f" [ngModel]="fId()" (ngModelChange)="set(fId, $event)" placeholder="usr_…" /></th>
-              <th><input class="inp f" [ngModel]="fEmail()" (ngModelChange)="set(fEmail, $event)" placeholder="Email contains…" /></th>
-              <th><input class="inp f" [ngModel]="fOrg()" (ngModelChange)="set(fOrg, $event)" placeholder="org_…" /></th>
-              <th>
-                <select class="sel f" [ngModel]="fKind()" (ngModelChange)="set(fKind, $event)">
-                  <option value="">All</option><option value="internal">Internal</option><option value="customer">Customer</option>
-                </select>
-              </th>
-              <th>
-                <select class="sel f" [ngModel]="fTier()" (ngModelChange)="set(fTier, $event)">
-                  <option value="">All</option><option value="free">Free</option><option value="trial">Trial</option><option value="paid">Paid</option><option value="internal">Internal</option>
-                </select>
-              </th>
-              <th>
-                <select class="sel f" [ngModel]="fRole()" (ngModelChange)="set(fRole, $event)">
-                  <option value="">All</option>
-                  @for (r of roles; track r) { <option [value]="r">{{ roleLabels[r] }}</option> }
-                </select>
-              </th>
-              <th>
-                <select class="sel f" [ngModel]="fStatus()" (ngModelChange)="set(fStatus, $event)">
-                  <option value="">All</option><option value="active">Active</option><option value="pending">Invite pending</option><option value="inactive">Inactive</option>
-                </select>
-              </th>
-              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -137,6 +138,7 @@ interface UserRow {
             <button class="btn btn-sm" (click)="runBulk('mfa_reset')">Reset MFA</button>
             <button class="btn btn-sm" (click)="runBulk('reinvite')">Send re-invite</button>
             <button class="btn btn-sm btn-danger" (click)="runBulk('deactivate')">Deactivate</button>
+            <button class="btn btn-sm btn-danger" (click)="runBulkRemove()">Remove from org</button>
           }
           <button class="btn btn-sm" (click)="exportCsv(selectedRows(), 'echo_admin_users_selected.csv')">Export CSV</button>
           <button class="btn btn-sm" (click)="clearSelection()">Clear</button>
@@ -204,16 +206,13 @@ export class UsersComponent {
 
   q = signal('');
   activeViewId = signal<string | null>(null);
-  savingView = signal(false);
-  newViewName = '';
 
-  fId = signal('');
-  fEmail = signal('');
   fOrg = signal('');
   fKind = signal('');
   fTier = signal('');
   fRole = signal('');
   fStatus = signal('');
+  fMfa = signal('');
   page = signal(0);
   pageSize = signal(15);
 
@@ -248,15 +247,28 @@ export class UsersComponent {
     });
   });
 
+  readonly filterChips = computed<FilterChip[]>(() => {
+    const out: FilterChip[] = [];
+    if (this.fOrg().trim()) out.push({ key: 'org', label: `Org: ${this.fOrg().trim()}` });
+    if (this.fKind()) out.push({ key: 'kind', label: `Type: ${this.fKind()}` });
+    if (this.fTier()) out.push({ key: 'tier', label: `Plan: ${this.fTier()}` });
+    if (this.fRole()) out.push({ key: 'role', label: `Role: ${this.roleLabels[this.fRole() as CustomerRole] || this.fRole()}` });
+    if (this.fStatus()) out.push({ key: 'status', label: `Status: ${this.fStatus()}` });
+    if (this.fMfa()) out.push({ key: 'mfa', label: `MFA: ${this.fMfa()}` });
+    return out;
+  });
+
   readonly filtered = computed(() => {
     const has = (v: string, q: string) => !q.trim() || v.toLowerCase().includes(q.trim().toLowerCase());
     const { tokens, text } = this.store.parseQuery(this.q());
     return this.rows().filter((r) => {
-      if (!has(r.u.id, this.fId()) || !has(r.u.email, this.fEmail()) || !has(r.u.orgId, this.fOrg())) return false;
+      if (!has(r.u.orgId, this.fOrg())) return false;
       if (this.fKind() && r.orgKind !== this.fKind()) return false;
       if (this.fTier() && r.tier !== this.fTier()) return false;
       if (this.fRole() && r.u.role !== this.fRole()) return false;
       if (this.fStatus() && r.status !== this.fStatus()) return false;
+      if (this.fMfa() === 'on' && !r.u.mfaEnabled) return false;
+      if (this.fMfa() === 'off' && r.u.mfaEnabled) return false;
       if (tokens['mfa'] === 'off' && r.u.mfaEnabled) return false;
       if (tokens['mfa'] === 'on' && !r.u.mfaEnabled) return false;
       if (tokens['role'] && r.u.role !== tokens['role']) return false;
@@ -289,45 +301,41 @@ export class UsersComponent {
     return pu ? this.store.state().users.filter((u) => u.email === pu.email) : [];
   });
 
-  readonly hasFilters = computed(() =>
-    !!this.q().trim() ||
-    [this.fId(), this.fEmail(), this.fOrg(), this.fKind(), this.fTier(), this.fRole(), this.fStatus()].some((v) => !!v)
-  );
-
-  @HostListener('document:keydown.escape')
-  onEsc(): void { this.peekUser.set(null); }
-
-  set(sig: ReturnType<typeof signal<string>>, v: string): void {
-    sig.set(v);
-    this.page.set(0);
-  }
-
   clear(): void {
     this.q.set('');
     this.activeViewId.set(null);
-    for (const s of [this.fId, this.fEmail, this.fOrg, this.fKind, this.fTier, this.fRole, this.fStatus]) s.set('');
+    for (const s of [this.fOrg, this.fKind, this.fTier, this.fRole, this.fStatus, this.fMfa]) s.set('');
     this.page.set(0);
   }
 
-  applyView(v: { id: string; query: string }): void {
+  onSelectView(id: string | null): void {
+    if (!id) { this.clear(); return; }
+    const v = this.userViews().find((x) => x.id === id);
+    if (!v) return;
     this.clear();
     this.activeViewId.set(v.id);
     this.q.set(v.query || '');
   }
 
-  confirmSaveView(): void {
-    if (!this.newViewName.trim()) return;
-    this.store.saveView('users', this.newViewName, this.q());
-    this.newViewName = '';
-    this.savingView.set(false);
+  onSaveView(name: string): void {
+    this.store.saveView('users', name, this.q());
   }
 
-  appendToken(tok: string): void {
-    const cur = this.q().trim();
-    if (!cur.includes(tok)) {
-      this.q.set(cur ? `${cur} ${tok}` : tok);
-      this.page.set(0);
+  removeChip(key: string): void {
+    if (key === 'org') this.fOrg.set('');
+    if (key === 'kind') this.fKind.set('');
+    if (key === 'tier') this.fTier.set('');
+    if (key === 'role') this.fRole.set('');
+    if (key === 'status') this.fStatus.set('');
+    if (key === 'mfa') this.fMfa.set('');
+    this.page.set(0);
+  }
+
+  runBulkRemove(): void {
+    for (const id of this.selectedIds()) {
+      this.store.removeUserFromOrg(id, 'Bulk remove from Users view');
     }
+    this.clearSelection();
   }
 
   isSelected(id: string): boolean { return !!this.selectedMap()[id]; }

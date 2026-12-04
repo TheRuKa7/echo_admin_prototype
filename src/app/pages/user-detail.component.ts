@@ -54,6 +54,7 @@ import { ALL_PERMISSION_META, CUSTOMER_ROLE_ACCESS, CUSTOMER_ROLE_LABELS, ROLE_L
             <div style="display:flex; gap:8px; flex-wrap:wrap">
               <button class="btn btn-primary" [disabled]="newRole === u.role || !reason.trim()" (click)="store.updateUserRole(u.id, newRole, reason); reason = ''">Change role</button>
               <button class="btn" [class.btn-danger]="u.active" [disabled]="!reason.trim()" (click)="store.toggleUserActive(u.id, reason); reason = ''">{{ u.active ? 'Deactivate' : 'Reactivate' }}</button>
+              <button class="btn btn-danger" [disabled]="!reason.trim()" (click)="store.removeUserFromOrg(u.id, reason); reason = ''">Remove from org</button>
               <button class="btn" (click)="store.resetUserMfa(u.id, 'Reset from user detail')">Reset MFA</button>
               <button class="btn" (click)="store.forceReinvite(u.id)">Resend invite</button>
             </div>

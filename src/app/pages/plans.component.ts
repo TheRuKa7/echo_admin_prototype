@@ -1,6 +1,8 @@
 import { Component, HostListener, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Plan } from '../data/models';
+import { Plan, PlanFeature } from '../data/models';
+import { FEATURE_LABELS } from '../data/seed';
+import { newId } from '../data/ids';
 import { MockStoreService } from '../data/mock-store.service';
 
 @Component({
@@ -11,15 +13,15 @@ import { MockStoreService } from '../data/mock-store.service';
     <div class="page-head">
       <div>
         <h1>Plans</h1>
-        <p>Subscription (fixed term) or monthly-renewal plans with minutes, tenure and overage rules.</p>
+        <p>Subscription or monthly plans with minute allocations, seat limits, enterprise features, and add-ons.</p>
       </div>
       @if (store.can('plans.write')) { <button class="btn btn-primary" (click)="openEdit()">+ Create plan</button> }
     </div>
 
-    <div class="card">
+    <div class="card" style="margin-bottom:14px">
       <div class="scroll-x">
         <table class="tbl">
-          <thead><tr><th>Plan ID</th><th>Billing</th><th>Tenure & Expiry</th><th class="r">Minutes</th><th class="r">Price</th><th>Overage</th><th class="r">Orgs</th><th></th></tr></thead>
+          <thead><tr><th>Plan ID</th><th>Billing</th><th>Tenure & Expiry</th><th class="r">Minutes</th><th class="r">Seats</th><th>Features</th><th class="r">Price</th><th>Overage</th><th class="r">Orgs</th><th></th></tr></thead>
           <tbody>
             @for (p of store.state().plans; track p.id) {
               <tr>
@@ -33,6 +35,13 @@ import { MockStoreService } from '../data/mock-store.service';
                   <div class="muted" style="font-size:11.5px">Credits: {{ expiryRuleLabel(p.creditExpiryRule) }}</div>
                 </td>
                 <td class="r mono">{{ p.overagePolicy === 'exempt' ? '∞' : store.fmtNum(p.includedMinutes) }}</td>
+                <td class="r mono">{{ p.seatLimit === null ? 'Unlimited' : p.seatLimit + ' seats' }}</td>
+                <td>
+                  <div style="display:flex; gap:4px; flex-wrap:wrap; max-width:220px">
+                    @for (f of p.features; track f) { <span class="pill" style="font-size:10px">{{ featureLabels[f] }}</span> }
+                    @if (!p.features.length) { <span class="muted" style="font-size:11.5px">Base</span> }
+                  </div>
+                </td>
                 <td class="r">{{ p.priceInr ? store.fmtInr(p.priceInr) : 'Free' }}</td>
                 <td>
                   @if (p.overagePolicy === 'allow') {
@@ -45,6 +54,34 @@ import { MockStoreService } from '../data/mock-store.service';
                 </td>
                 <td class="r"><b>{{ orgCount(p.id) }}</b></td>
                 <td class="r">@if (store.can('plans.write')) { <button class="btn btn-sm" (click)="openEdit(p)">Edit</button> }</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Add-ons Catalog</h2>
+        <span class="muted" style="font-size:12px">Attachable per workspace inside Org -> Plan & credits</span>
+      </div>
+      <div class="scroll-x">
+        <table class="tbl">
+          <thead><tr><th>Add-on ID</th><th>Name</th><th>Capability / Seat Boost</th><th class="r">Monthly Price</th></tr></thead>
+          <tbody>
+            @for (a of store.addonsCatalog(); track a.id) {
+              <tr>
+                <td class="mono muted">{{ a.id }}</td>
+                <td>
+                  <b>{{ a.name }}</b>
+                  <div class="muted" style="font-size:11.5px">{{ a.description }}</div>
+                </td>
+                <td>
+                  @if (a.feature) { <span class="pill pill-indigo">{{ featureLabels[a.feature] }}</span> }
+                  @if (a.extraSeats) { <span class="pill pill-green">+{{ a.extraSeats }} seats</span> }
+                </td>
+                <td class="r num">{{ store.fmtInr(a.priceInrMonthly) }}/mo</td>
               </tr>
             }
           </tbody>
@@ -80,6 +117,7 @@ import { MockStoreService } from '../data/mock-store.service';
               <div class="field"><label>Currency</label><select class="sel" [(ngModel)]="ed.currency"><option value="INR">INR (₹)</option><option value="USD">USD ($)</option></select></div>
               <div class="field"><label>Default tenure (days, blank = perpetual)</label><input type="number" class="inp" [(ngModel)]="ed.defaultTenureDays" /></div>
               <div class="field"><label>Included minutes</label><input type="number" class="inp" [(ngModel)]="ed.includedMinutes" /></div>
+              <div class="field"><label>Seat limit (blank = unlimited)</label><input type="number" class="inp" [(ngModel)]="ed.seatLimit" placeholder="Unlimited" /></div>
               <div class="field"><label>Base price</label><input type="number" class="inp" [(ngModel)]="ed.priceInr" /></div>
             </div>
             <div class="grid-2" style="gap:10px">
@@ -98,6 +136,17 @@ import { MockStoreService } from '../data/mock-store.service';
                 </select>
               </div>
             </div>
+            <div class="field">
+              <label>Included Enterprise Features</label>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:6px; margin-top:4px">
+                @for (f of allFeatures; track f) {
+                  <label style="display:flex; align-items:center; gap:6px; font-weight:400; font-size:12.5px">
+                    <input type="checkbox" [checked]="ed.features.includes(f)" (change)="toggleFeature(ed, f)" />
+                    <span>{{ featureLabels[f] }}</span>
+                  </label>
+                }
+              </div>
+            </div>
           </div>
           <div class="modal-foot">
             <button class="btn" (click)="editing.set(null)">Cancel</button>
@@ -110,6 +159,8 @@ import { MockStoreService } from '../data/mock-store.service';
 })
 export class PlansComponent {
   readonly store = inject(MockStoreService);
+  readonly featureLabels = FEATURE_LABELS;
+  readonly allFeatures = Object.keys(FEATURE_LABELS) as PlanFeature[];
   editing = signal<Plan | null>(null);
   isNew = false;
 
@@ -121,12 +172,17 @@ export class PlansComponent {
     return r === 'end_of_period' ? 'Expire on end date' : r === 'rollover_30d' ? 'Rollover +30d' : 'Never expire';
   }
 
+  toggleFeature(ed: Plan, f: PlanFeature): void {
+    ed.features = ed.features.includes(f) ? ed.features.filter((x) => x !== f) : [...ed.features, f];
+  }
+
   openEdit(p?: Plan): void {
     this.isNew = !p;
     this.editing.set(
-      p ? { ...p } : {
-        id: 'plan_' + Math.random().toString(36).slice(2, 7), name: '', currency: 'INR', period: 'monthly', billing: 'monthly', termMonths: 12,
+      p ? { ...p, features: [...p.features] } : {
+        id: newId('pln'), name: '', currency: 'INR', period: 'monthly', billing: 'monthly', termMonths: 12,
         defaultTenureDays: 30, creditExpiryRule: 'end_of_period', includedMinutes: 2000, priceInr: 40000,
+        seatLimit: 25, features: ['audit_export'],
         overagePolicy: 'block', blockSizeMinutes: 1000, blockPriceInr: 18000, blockCapPerPeriod: 2, warnThresholdPct1: 80, warnThresholdPct2: 95,
       }
     );

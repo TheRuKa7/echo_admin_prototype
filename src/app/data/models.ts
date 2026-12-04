@@ -32,14 +32,37 @@ export type OrgStatus = 'active' | 'trial' | 'suspended' | 'closed';
 export type OnExpiryAction = 'block_dial' | 'suspend_workspace' | 'auto_renew';
 export type CreditExpiryRule = 'end_of_period' | 'rollover_30d' | 'never';
 
+export type PlanFeature =
+  | 'pii_redaction'
+  | 'sso_enforced'
+  | 'audit_export'
+  | 'custom_retention'
+  | 'api_access'
+  | 'data_residency_in'
+  | 'priority_support'
+  | 'sandbox_env';
+
+export interface Addon {
+  id: string;
+  name: string;
+  description: string;
+  feature?: PlanFeature;
+  extraSeats?: number;
+  priceInrMonthly: number;
+}
+
 export interface Org {
   id: string;
   name: string;
+  slug?: string;
+  externalId?: string;
   domains: string[];
   type: OrgType;
   status: OrgStatus;
   ssoMode: 'Google Workspace' | 'Microsoft Entra' | 'Email + OTP';
   planId: string;
+  addonIds?: string[];
+  seatLimitOverride?: number | null;
   accountOwnerStaffId: string;
   createdAt: string;
   accessValidUntil: string | null; // YYYY-MM-DD, null = perpetual/exempt
@@ -69,6 +92,8 @@ export interface Plan {
   creditExpiryRule: CreditExpiryRule;
   includedMinutes: number;
   priceInr: number;
+  seatLimit: number | null;
+  features: PlanFeature[];
   overagePolicy: 'block' | 'allow' | 'exempt';
   blockSizeMinutes: number;
   blockPriceInr: number;
@@ -91,6 +116,7 @@ export interface CreditLot {
 
 export interface CustomerUser {
   id: string;
+  externalId?: string;
   name: string;
   email: string;
   orgId: string;
@@ -171,7 +197,18 @@ export interface StaffMember {
   lastLogin: string;
 }
 
-export type ChangeKind = 'org_status' | 'org_settings' | 'org_access' | 'bulk_org_access' | 'plan_assign' | 'plan_save' | 'user_role' | 'user_status';
+export type ChangeKind =
+  | 'org_status'
+  | 'org_settings'
+  | 'org_access'
+  | 'org_addons'
+  | 'bulk_org_access'
+  | 'plan_assign'
+  | 'plan_save'
+  | 'user_role'
+  | 'user_status'
+  | 'user_add'
+  | 'user_remove';
 
 export type OrgSegment = 'paid' | 'trial' | 'free' | 'internal' | 'expiring_7d' | 'low_balance';
 
@@ -281,6 +318,7 @@ export interface FeatureFlag {
 export interface AdminState {
   orgs: Org[];
   plans: Plan[];
+  addons?: Addon[];
   creditLots: CreditLot[];
   users: CustomerUser[];
   ledger: LedgerEntry[];

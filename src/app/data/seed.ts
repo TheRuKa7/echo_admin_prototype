@@ -1,4 +1,24 @@
-import { AdminPermission, AdminState, CreditLot, CustomerRole, CustomerUser, MonthlyUsage, Org, RetentionPolicy, StaffRole } from './models';
+import { Addon, AdminPermission, AdminState, CreditLot, CustomerRole, CustomerUser, MonthlyUsage, Org, PlanFeature, RetentionPolicy, StaffRole } from './models';
+
+export const FEATURE_LABELS: Record<PlanFeature, string> = {
+  pii_redaction: 'PII Redaction',
+  sso_enforced: 'SSO Enforced',
+  audit_export: 'Audit Log Export',
+  custom_retention: 'Custom Data Retention',
+  api_access: 'REST / Webhook API',
+  data_residency_in: 'India Data Residency',
+  priority_support: 'Priority SLA Support',
+  sandbox_env: 'Sandbox Environment',
+};
+
+export const SEED_ADDONS: Addon[] = [
+  { id: 'addon_pii_redaction', name: 'PII Redaction Pack', description: 'Mask phone numbers, Aadhaar/PAN, and transcripts at rest', feature: 'pii_redaction', priceInrMonthly: 15000 },
+  { id: 'addon_sso', name: 'Enforced Enterprise SSO', description: 'Require Google Workspace / Microsoft Entra SAML/OIDC', feature: 'sso_enforced', priceInrMonthly: 10000 },
+  { id: 'addon_seats_10', name: '+10 User Seats', description: 'Adds 10 active or invited seats above base plan limit', extraSeats: 10, priceInrMonthly: 8000 },
+  { id: 'addon_data_residency', name: 'India Data Residency', description: 'Pin call media & PostgreSQL replicas in Mumbai (ap-south-1)', feature: 'data_residency_in', priceInrMonthly: 20000 },
+  { id: 'addon_priority_support', name: 'Priority SLA Support', description: '15-min urgent response SLA & dedicated solutions channel', feature: 'priority_support', priceInrMonthly: 12000 },
+  { id: 'addon_sandbox', name: 'Isolated Sandbox', description: 'Separate staging org & non-production webhook targets', feature: 'sandbox_env', priceInrMonthly: 5000 },
+];
 
 export const ROLE_LABELS: Record<StaffRole, string> = {
   super_admin: 'Super Admin',
@@ -153,6 +173,7 @@ export function createSeedState(): AdminState {
       status: 'active',
       ssoMode: 'Email + OTP',
       planId: 'plan_pi_phase1',
+      addonIds: ['addon_pii_redaction'],
       accountOwnerStaffId: 'st_rushil',
       createdAt: '2026-11-18',
       accessValidUntil: addDaysIso(57),
@@ -399,13 +420,14 @@ export function createSeedState(): AdminState {
   });
 
   return {
+    addons: SEED_ADDONS,
     plans: [
-      { id: 'plan_trial', billing: 'monthly', name: 'Trial', currency: 'INR', period: '1_week', defaultTenureDays: 7, creditExpiryRule: 'end_of_period', includedMinutes: 100, priceInr: 0, overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
-      { id: 'plan_pi_uat', billing: 'monthly', name: 'PI UAT', currency: 'INR', period: '1_week', defaultTenureDays: 7, creditExpiryRule: 'end_of_period', includedMinutes: 200, priceInr: 0, overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
-      { id: 'plan_pi_phase1', billing: 'subscription', termMonths: 1, name: 'PI Phase 1', currency: 'INR', period: '4_weeks', defaultTenureDays: 28, creditExpiryRule: 'end_of_period', includedMinutes: 2000, priceInr: 40000, overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
-      { id: 'plan_pi_monthly', billing: 'monthly', name: 'PI Monthly', currency: 'INR', period: 'monthly', defaultTenureDays: 30, creditExpiryRule: 'end_of_period', includedMinutes: 2000, priceInr: 40000, overagePolicy: 'allow', blockSizeMinutes: 1000, blockPriceInr: 18000, blockCapPerPeriod: 2, warnThresholdPct1: 80, warnThresholdPct2: 95 },
-      { id: 'plan_moglix_ent', billing: 'subscription', termMonths: 12, name: 'Moglix Enterprise', currency: 'INR', period: 'monthly', defaultTenureDays: 30, creditExpiryRule: 'rollover_30d', includedMinutes: 10000, priceInr: 165000, overagePolicy: 'allow', blockSizeMinutes: 2500, blockPriceInr: 40000, blockCapPerPeriod: 4, warnThresholdPct1: 80, warnThresholdPct2: 95 },
-      { id: 'plan_internal_exempt', billing: 'monthly', name: 'Internal Unlimited (Exempt)', currency: 'INR', period: 'unlimited', defaultTenureDays: null, creditExpiryRule: 'never', includedMinutes: 999999, priceInr: 0, overagePolicy: 'exempt', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 90, warnThresholdPct2: 98 },
+      { id: 'plan_trial', billing: 'monthly', name: 'Trial', currency: 'INR', period: '1_week', defaultTenureDays: 7, creditExpiryRule: 'end_of_period', includedMinutes: 100, priceInr: 0, seatLimit: 3, features: [], overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
+      { id: 'plan_pi_uat', billing: 'monthly', name: 'PI UAT', currency: 'INR', period: '1_week', defaultTenureDays: 7, creditExpiryRule: 'end_of_period', includedMinutes: 200, priceInr: 0, seatLimit: 5, features: [], overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
+      { id: 'plan_pi_phase1', billing: 'subscription', termMonths: 1, name: 'PI Phase 1', currency: 'INR', period: '4_weeks', defaultTenureDays: 28, creditExpiryRule: 'end_of_period', includedMinutes: 2000, priceInr: 40000, seatLimit: 15, features: ['audit_export'], overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
+      { id: 'plan_pi_monthly', billing: 'monthly', name: 'PI Monthly', currency: 'INR', period: 'monthly', defaultTenureDays: 30, creditExpiryRule: 'end_of_period', includedMinutes: 2000, priceInr: 40000, seatLimit: 25, features: ['audit_export', 'api_access'], overagePolicy: 'allow', blockSizeMinutes: 1000, blockPriceInr: 18000, blockCapPerPeriod: 2, warnThresholdPct1: 80, warnThresholdPct2: 95 },
+      { id: 'plan_moglix_ent', billing: 'subscription', termMonths: 12, name: 'Moglix Enterprise', currency: 'INR', period: 'monthly', defaultTenureDays: 30, creditExpiryRule: 'rollover_30d', includedMinutes: 10000, priceInr: 165000, seatLimit: 100, features: ['pii_redaction', 'sso_enforced', 'audit_export', 'custom_retention', 'api_access', 'priority_support'], overagePolicy: 'allow', blockSizeMinutes: 2500, blockPriceInr: 40000, blockCapPerPeriod: 4, warnThresholdPct1: 80, warnThresholdPct2: 95 },
+      { id: 'plan_internal_exempt', billing: 'monthly', name: 'Internal Unlimited (Exempt)', currency: 'INR', period: 'unlimited', defaultTenureDays: null, creditExpiryRule: 'never', includedMinutes: 999999, priceInr: 0, seatLimit: null, features: ['pii_redaction', 'sso_enforced', 'audit_export', 'custom_retention', 'api_access', 'data_residency_in', 'priority_support', 'sandbox_env'], overagePolicy: 'exempt', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 90, warnThresholdPct2: 98 },
     ],
     orgs: allOrgs,
     creditLots: [...coreLots, ...scaleLots],

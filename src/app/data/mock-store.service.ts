@@ -1,5 +1,6 @@
 import { Injectable, computed, effect, signal } from '@angular/core';
 import {
+  Addon,
   AdminPermission,
   ApprovalItem,
   BulkJob,
@@ -7,6 +8,7 @@ import {
   AdminState,
   CreditLot,
   CustomerRole,
+  CustomerUser,
   FeatureFlag,
   LedgerEntry,
   OnExpiryAction,
@@ -15,14 +17,16 @@ import {
   OrgStatus,
   OrgType,
   Plan,
+  PlanFeature,
   RetentionPolicy,
   SavedView,
   StaffMember,
   SupportSession,
 } from './models';
-import { CUSTOMER_ROLE_LABELS, INDEX_STATS, ROLE_LABELS, ROLE_PERMISSIONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
+import { CUSTOMER_ROLE_LABELS, FEATURE_LABELS, INDEX_STATS, ROLE_LABELS, ROLE_PERMISSIONS, SEED_ADDONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
+import { isValidDomain, isValidEmail, newId, normalizeDomain, normalizeEmail, slugify, ulid } from './ids';
 
-const STORAGE_KEY = 'echo_admin_v5';
+const STORAGE_KEY = 'echo_admin_v6';
 const SSO_KEY = 'echo_admin_sso_staff';
 const RELEASE_KEY = 'echo_admin_release';
 
@@ -342,7 +346,7 @@ export class MockStoreService {
   }
 
   notify(text: string, tone: 'ok' | 'warn' | 'err' = 'ok'): void {
-    const id = 't_' + Math.random().toString(36).slice(2, 8);
+    const id = 't_' + ulid().slice(-8).toLowerCase();
     this.toasts.update((list) => [...list, { id, text, tone }]);
     setTimeout(() => this.dismissToast(id), 3500);
   }
@@ -354,7 +358,7 @@ export class MockStoreService {
   private pushAudit(action: string, orgId: string, target: string, reason: string, piiViewed = false): void {
     const me = this.activeStaff();
     const entry = {
-      id: 'aud_' + Math.random().toString(36).slice(2, 9),
+      id: newId('aud'),
       actor: me.email,
       actorRole: me.role,
       action,
@@ -368,23 +372,58 @@ export class MockStoreService {
     this.state.update((st) => ({ ...st, audit: [entry, ...st.audit] }));
   }
 
+  orgSlug(o: Org): string {
+    return o.slug || slugify(o.name);
+  }
+
   // --- Orgs ---
-  createOrg(input: { name: string; domain: string; type: OrgType; planId: string; ownerStaffId: string; accessValidUntil?: string | null }): Org | null {
+  createOrg(input: { name: string; domain: string; slug?: string; externalId?: string; type: OrgType; planId: string; ownerStaffId: string; accessValidUntil?: string | null }): Org | null {
     if (!this.guard('orgs.write')) return null;
+    const name = input.name.trim();
+    if (!name) {
+      this.notify('Organization name is required', 'err');
+      return null;
+    }
+    const cleanDomain = normalizeDomain(input.domain);
+    if (!isValidDomain(cleanDomain)) {
+      this.notify('Enter a valid domain (e.g. acmelogistics.in)', 'err');
+      return null;
+    }
+    const extId = input.externalId?.trim() || undefined;
+    if (extId) {
+      const existingByExt = this.state().orgs.find((o) => o.externalId && o.externalId === extId);
+      if (existingByExt) {
+        this.notify(`Already exists (idempotent): ${existingByExt.id}`, 'warn');
+        return existingByExt;
+      }
+    }
+    const slug = slugify(input.slug?.trim() || name);
+    if (!slug) {
+      this.notify('Valid URL/API slug is required', 'err');
+      return null;
+    }
+    if (this.state().orgs.some((o) => this.orgSlug(o) === slug)) {
+      this.notify(`Slug "${slug}" already in use`, 'err');
+      return null;
+    }
     const plan = this.state().plans.find((p) => p.id === input.planId) || this.state().plans[0];
-    const id = 'org_' + input.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 16) + '_' + Math.random().toString(36).slice(2, 5);
+    const id = newId('org');
     const status: OrgStatus = input.type === 'trial' ? 'trial' : 'active';
     const validUntil = input.type === 'internal'
       ? null
       : (input.accessValidUntil || (plan.defaultTenureDays ? addDaysIso(plan.defaultTenureDays) : addDaysIso(30)));
     const org: Org = {
       id,
-      name: input.name.trim(),
-      domains: [input.domain.trim()],
+      name,
+      slug,
+      externalId: extId,
+      domains: [cleanDomain],
       type: input.type,
       status,
       ssoMode: 'Google Workspace',
       planId: plan.id,
+      addonIds: [],
+      seatLimitOverride: null,
       accountOwnerStaffId: input.ownerStaffId,
       createdAt: new Date().toISOString().slice(0, 10),
       accessValidUntil: validUntil,
@@ -405,7 +444,7 @@ export class MockStoreService {
       legalHold: false, updatedAt: org.createdAt, updatedBy: this.activeStaff().email,
     };
     const initLot: CreditLot = {
-      id: 'lot_' + Math.random().toString(36).slice(2, 8),
+      id: newId('lot'),
       orgId: id,
       source: 'plan',
       label: `${plan.name} Initial Pool`,
@@ -422,7 +461,7 @@ export class MockStoreService {
       retentionPolicies: [...st.retentionPolicies, defaultRet],
       ledger: [
         {
-          id: 'led_' + Math.random().toString(36).slice(2, 8),
+          id: newId('led'),
           orgId: id,
           kind: input.type === 'internal' ? 'exempt_usage' : 'plan_grant',
           minutesDelta: input.type === 'internal' ? 0 : plan.includedMinutes,
@@ -435,9 +474,166 @@ export class MockStoreService {
         ...st.ledger,
       ],
     }));
-    this.pushAudit('org.created', id, org.name, `Plan ${plan.name}, valid until ${validUntil || 'Unlimited'}`);
-    this.notify(`Created "${org.name}"`);
+    this.pushAudit('org.created', id, `${org.name} (slug=${slug}${extId ? ', ext=' + extId : ''})`, `Plan ${plan.name}, valid until ${validUntil || 'Unlimited'}`);
+    this.notify(`Created "${org.name}" (${id})`);
     return org;
+  }
+
+  // --- Seats, Features, Add-ons ---
+  addonsCatalog(): Addon[] {
+    return this.state().addons ?? SEED_ADDONS;
+  }
+
+  orgSeatLimit(o: Org): number | null {
+    const plan = this.state().plans.find((p) => p.id === o.planId);
+    const base = o.seatLimitOverride !== undefined && o.seatLimitOverride !== null ? o.seatLimitOverride : (plan?.seatLimit ?? null);
+    if (base === null) return null;
+    const extra = (o.addonIds ?? [])
+      .map((aid) => this.addonsCatalog().find((a) => a.id === aid)?.extraSeats || 0)
+      .reduce((s, n) => s + n, 0);
+    return base + extra;
+  }
+
+  orgSeatsUsed(o: Org): number {
+    return this.state().users.filter((u) => u.orgId === o.id && (u.active || u.invitePending)).length;
+  }
+
+  orgFeatures(o: Org): { feature: PlanFeature; label: string; source: 'plan' | 'addon' }[] {
+    const plan = this.state().plans.find((p) => p.id === o.planId);
+    const out = new Map<PlanFeature, 'plan' | 'addon'>();
+    for (const f of plan?.features ?? []) out.set(f, 'plan');
+    for (const aid of o.addonIds ?? []) {
+      const ad = this.addonsCatalog().find((a) => a.id === aid);
+      if (ad?.feature && !out.has(ad.feature)) out.set(ad.feature, 'addon');
+    }
+    return [...out.entries()].map(([feature, source]) => ({ feature, label: FEATURE_LABELS[feature], source }));
+  }
+
+  hasFeature(o: Org, f: PlanFeature): boolean {
+    return this.orgFeatures(o).some((x) => x.feature === f);
+  }
+
+  addonMrr(o: Org): number {
+    return (o.addonIds ?? [])
+      .map((aid) => this.addonsCatalog().find((a) => a.id === aid)?.priceInrMonthly || 0)
+      .reduce((s, n) => s + n, 0);
+  }
+
+  setOrgAddons(orgId: string, addonIds: string[], reason: string): void {
+    if (!this.can('plans.write') && !this.can('orgs.write')) {
+      this.guard('plans.write');
+      return;
+    }
+    const o = this.state().orgs.find((x) => x.id === orgId);
+    if (!o) return;
+    const prev = o.addonIds ?? [];
+    this.submitChange(
+      'org_addons',
+      orgId,
+      `Update add-ons for ${orgId}`,
+      [{ field: 'Add-ons', from: prev.join(', ') || 'None', to: addonIds.join(', ') || 'None' }],
+      { addonIds, seatLimitOverride: o.seatLimitOverride ?? null },
+      reason
+    );
+  }
+
+  setSeatOverride(orgId: string, seatLimitOverride: number | null, reason: string): void {
+    if (!this.can('plans.write') && !this.can('orgs.write')) {
+      this.guard('plans.write');
+      return;
+    }
+    const o = this.state().orgs.find((x) => x.id === orgId);
+    if (!o) return;
+    this.submitChange(
+      'org_addons',
+      orgId,
+      `Set seat override on ${orgId}`,
+      [{ field: 'Seat limit override', from: o.seatLimitOverride == null ? 'Plan default' : String(o.seatLimitOverride), to: seatLimitOverride == null ? 'Plan default' : String(seatLimitOverride) }],
+      { addonIds: o.addonIds ?? [], seatLimitOverride },
+      reason
+    );
+  }
+
+  private applyOrgAddons(orgId: string, addonIds: string[], seatLimitOverride: number | null | undefined, reason: string): void {
+    this.state.update((st) => ({
+      ...st,
+      orgs: st.orgs.map((o) => (o.id === orgId ? { ...o, addonIds, seatLimitOverride: seatLimitOverride ?? null } : o)),
+    }));
+    this.pushAudit('org.addons.updated', orgId, `addons=[${addonIds.join(', ')}], seatOverride=${seatLimitOverride ?? 'default'}`, reason);
+    this.notify('Updated org add-ons & seat limit');
+  }
+
+  // --- ROI Analytics ---
+  orgRoi(orgId: string, monthsLimit?: number): {
+    revenue: number; vendorCost: number; exemptCost: number; cost: number; margin: number; marginPct: number | null; roiPct: number | null;
+    telecom: number; stt: number; llm: number; tts: number;
+  } {
+    let rows = this.state().monthlyUsage.filter((m) => m.orgId === orgId).sort((a, b) => b.month.localeCompare(a.month));
+    if (monthsLimit && monthsLimit > 0) {
+      const keepMonths = new Set([...new Set(this.state().monthlyUsage.map((m) => m.month))].sort((a, b) => b.localeCompare(a)).slice(0, monthsLimit));
+      rows = rows.filter((r) => keepMonths.has(r.month));
+    }
+    const agg = rows.reduce(
+      (a, m) => ({
+        rev: a.rev + m.revenueInr,
+        tel: a.tel + m.costTelecomInr,
+        stt: a.stt + m.costSttInr,
+        llm: a.llm + m.costLlmInr,
+        tts: a.tts + m.costTtsInr,
+        exCost: a.exCost + m.exemptCostInr,
+      }),
+      { rev: 0, tel: 0, stt: 0, llm: 0, tts: 0, exCost: 0 }
+    );
+    const vendorCost = agg.tel + agg.stt + agg.llm + agg.tts;
+    const cost = vendorCost + agg.exCost;
+    const margin = agg.rev - cost;
+    return {
+      revenue: agg.rev,
+      vendorCost,
+      exemptCost: agg.exCost,
+      cost,
+      margin,
+      marginPct: agg.rev ? Math.round((margin / agg.rev) * 1000) / 10 : null,
+      roiPct: cost ? Math.round((margin / cost) * 1000) / 10 : null,
+      telecom: agg.tel,
+      stt: agg.stt,
+      llm: agg.llm,
+      tts: agg.tts,
+    };
+  }
+
+  portfolioRoi(monthsLimit?: number): {
+    revenue: number; customerCost: number; internalCost: number; totalCost: number; margin: number; marginPct: number | null; roiPct: number | null;
+  } {
+    const internalIds = new Set(this.state().orgs.filter((o) => o.type === 'internal').map((o) => o.id));
+    let rows = this.state().monthlyUsage;
+    if (monthsLimit && monthsLimit > 0) {
+      const keepMonths = new Set([...new Set(rows.map((m) => m.month))].sort((a, b) => b.localeCompare(a)).slice(0, monthsLimit));
+      rows = rows.filter((r) => keepMonths.has(r.month));
+    }
+    let revenue = 0;
+    let customerCost = 0;
+    let internalCost = 0;
+    for (const m of rows) {
+      const v = m.costTelecomInr + m.costSttInr + m.costLlmInr + m.costTtsInr + m.exemptCostInr;
+      if (internalIds.has(m.orgId)) {
+        internalCost += v;
+      } else {
+        revenue += m.revenueInr;
+        customerCost += v;
+      }
+    }
+    const totalCost = customerCost + internalCost;
+    const margin = revenue - totalCost;
+    return {
+      revenue,
+      customerCost,
+      internalCost,
+      totalCost,
+      margin,
+      marginPct: revenue ? Math.round((margin / revenue) * 1000) / 10 : null,
+      roiPct: totalCost ? Math.round((margin / totalCost) * 1000) / 10 : null,
+    };
   }
 
   private lotStatus(rem: number, expiresAt: string | null): CreditLot['status'] {
@@ -557,7 +753,7 @@ export class MockStoreService {
     const validDate = accessValidUntil ?? (plan.defaultTenureDays ? addDaysIso(plan.defaultTenureDays) : null);
     const newLot: CreditLot | null = effective === 'now'
       ? {
-          id: 'lot_' + Math.random().toString(36).slice(2, 8),
+          id: newId('lot'),
           orgId,
           source: 'plan',
           label: `${plan.name} Pool`,
@@ -588,7 +784,7 @@ export class MockStoreService {
         effective === 'now'
           ? [
               {
-                id: 'led_' + Math.random().toString(36).slice(2, 8),
+                id: newId('led'),
                 orgId,
                 kind: 'plan_grant',
                 minutesDelta: plan.includedMinutes,
@@ -615,7 +811,7 @@ export class MockStoreService {
     }
     const me = this.activeStaff();
     const apr: ApprovalItem = {
-      id: 'apr_' + Math.random().toString(36).slice(2, 8),
+      id: newId('apr'),
       orgId,
       kind,
       summary,
@@ -641,6 +837,8 @@ export class MockStoreService {
         return this.applyOrgSettings(orgId, p, reason);
       case 'org_access':
         return this.applyExtendAccess(orgId, p['accessValidUntil'], p['onExpiryAction'], reason);
+      case 'org_addons':
+        return this.applyOrgAddons(orgId, p['addonIds'] as string[], p['seatLimitOverride'], reason);
       case 'bulk_org_access':
         return this.applyBulkExtendAccess(p['orgIds'] as string[], p['accessValidUntil'], p['onExpiryAction'], reason);
       case 'plan_assign':
@@ -651,6 +849,10 @@ export class MockStoreService {
         return this.applyUserRole(p['userId'], p['role'], reason);
       case 'user_status':
         return this.applyUserActive(p['userId'], p['active'], reason);
+      case 'user_add':
+        return this.applyUserAdd(orgId, p as { email: string; name: string; role: CustomerRole; externalId?: string }, reason);
+      case 'user_remove':
+        return this.applyUserRemove(p['userId'], reason);
     }
   }
 
@@ -738,6 +940,103 @@ export class MockStoreService {
     if (!u) return;
     this.submitChange('user_status', u.orgId, `${u.active ? 'Deactivate' : 'Reactivate'} ${u.email}`,
       [{ field: 'Status', from: u.active ? 'Active' : 'Inactive', to: u.active ? 'Inactive' : 'Active' }], { userId, active: !u.active }, reason);
+  }
+
+  addUserToOrg(input: { orgId: string; email: string; name: string; role: CustomerRole; externalId?: string }, reason: string): CustomerUser | null {
+    if (!this.guard('users.write')) return null;
+    const org = this.state().orgs.find((o) => o.id === input.orgId);
+    if (!org) return null;
+    const email = normalizeEmail(input.email);
+    const name = input.name.trim();
+    if (!name || !isValidEmail(email)) {
+      this.notify('Valid full name and email are required', 'err');
+      return null;
+    }
+    const extId = input.externalId?.trim() || undefined;
+    if (extId) {
+      const existingExt = this.state().users.find((u) => u.orgId === org.id && u.externalId === extId);
+      if (existingExt) {
+        this.notify(`Already exists (idempotent): ${existingExt.id}`, 'warn');
+        return existingExt;
+      }
+    }
+    if (this.state().users.some((u) => u.orgId === org.id && normalizeEmail(u.email) === email)) {
+      this.notify(`${email} is already a member of ${org.name}`, 'err');
+      return null;
+    }
+    const limit = this.orgSeatLimit(org);
+    const used = this.orgSeatsUsed(org);
+    if (limit !== null && used >= limit) {
+      this.notify(`Seat limit reached (${used}/${limit}). Add the Extra seats add-on or raise the plan limit.`, 'err');
+      return null;
+    }
+    const domain = email.split('@')[1] || '';
+    const domainMatch = org.domains.some((d) => domain === d.toLowerCase());
+    if (!domainMatch && org.domains.length) {
+      this.notify(`Note: ${domain} is outside verified domain(s) ${org.domains.join(', ')}`, 'warn');
+    }
+    this.submitChange(
+      'user_add',
+      org.id,
+      `Add ${email} as ${this.customerRoleLabel(input.role)} to ${org.id}`,
+      [{ field: 'Member', from: `${used}/${limit ?? '∞'} seats`, to: `${email} (${this.customerRoleLabel(input.role)})` }],
+      { email, name, role: input.role, externalId: extId },
+      reason
+    );
+    return this.state().users.find((u) => u.orgId === org.id && normalizeEmail(u.email) === email) ?? null;
+  }
+
+  private applyUserAdd(orgId: string, p: { email: string; name: string; role: CustomerRole; externalId?: string }, reason: string): void {
+    const newUser: CustomerUser = {
+      id: newId('usr'),
+      externalId: p.externalId,
+      name: p.name,
+      email: p.email,
+      orgId,
+      role: p.role,
+      scope: 'all',
+      viewPii: p.role === 'org_admin',
+      active: true,
+      mfaEnabled: false,
+      invitePending: true,
+      lastActive: 'Pending',
+    };
+    this.state.update((st) => ({ ...st, users: [newUser, ...st.users] }));
+    this.pushAudit('user.added', orgId, `${newUser.email} (${newUser.role}, ${newUser.id})`, reason);
+    this.notify(`Added ${newUser.email} to ${this.orgName(orgId)}`);
+  }
+
+  removeUserFromOrg(userId: string, reason: string): boolean {
+    if (!this.guard('users.write')) return false;
+    const u = this.state().users.find((x) => x.id === userId);
+    if (!u) return false;
+    if (u.role === 'org_admin' && u.active) {
+      const otherAdmins = this.state().users.filter((x) => x.orgId === u.orgId && x.id !== u.id && x.active && x.role === 'org_admin');
+      if (otherAdmins.length === 0) {
+        this.notify('Assign another Org Admin first', 'err');
+        return false;
+      }
+    }
+    this.submitChange(
+      'user_remove',
+      u.orgId,
+      `Remove ${u.email} from ${u.orgId}`,
+      [{ field: 'Membership', from: `${u.email} (${this.customerRoleLabel(u.role)})`, to: 'Removed' }],
+      { userId },
+      reason
+    );
+    return true;
+  }
+
+  private applyUserRemove(userId: string, reason: string): void {
+    const u = this.state().users.find((x) => x.id === userId);
+    if (!u) return;
+    this.state.update((st) => ({
+      ...st,
+      users: st.users.filter((x) => x.id !== userId),
+    }));
+    this.pushAudit('user.removed', u.orgId, `${u.email} (${u.id})`, reason);
+    this.notify(`Removed ${u.email} from ${this.orgName(u.orgId)}`);
   }
 
   savePlan(plan: Plan, reason = 'Plan catalog update'): void {
@@ -906,7 +1205,7 @@ export class MockStoreService {
     }
     const costInr = Math.round(durationMin * 3.5);
     const led: LedgerEntry = {
-      id: 'led_' + Math.random().toString(36).slice(2, 8),
+      id: newId('led'),
       orgId,
       kind: 'exempt_usage',
       minutesDelta: 0,
@@ -992,7 +1291,7 @@ export class MockStoreService {
     const clean = name.trim();
     if (!clean) return;
     const view: SavedView = {
-      id: 'sv_' + Math.random().toString(36).slice(2, 8),
+      id: newId('sv'),
       scope,
       name: clean,
       query: query.trim(),
@@ -1026,7 +1325,7 @@ export class MockStoreService {
 
   private recordBulkJob(kind: BulkJob['kind'], targetCount: number, summary: string, status: BulkJob['status']): void {
     const job: BulkJob = {
-      id: 'job_' + Math.random().toString(36).slice(2, 8),
+      id: newId('job'),
       kind,
       targetCount,
       processedCount: status === 'completed' ? targetCount : 0,

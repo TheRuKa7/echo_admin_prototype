@@ -4,15 +4,17 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { OnExpiryAction, Org, OrgType } from '../data/models';
 import { MockStoreService } from '../data/mock-store.service';
 import { addDaysIso } from '../data/seed';
+import { slugify } from '../data/ids';
 import { PagerComponent } from '../shared/pager.component';
+import { FilterBarComponent, FilterChip } from '../shared/filter-bar.component';
 
 type QuickChip = 'all' | 'expiring' | 'low' | 'trial' | 'suspended' | 'internal';
-type SortBy = 'name' | 'expiry' | 'balance' | 'calls';
+type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
 
 @Component({
   selector: 'app-orgs',
   standalone: true,
-  imports: [FormsModule, RouterLink, PagerComponent],
+  imports: [FormsModule, RouterLink, PagerComponent, FilterBarComponent],
   template: `
     <div class="page-head">
       <div>
@@ -30,57 +32,76 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls';
       </div>
     </div>
 
-    <div class="saved-bar">
-      <span class="muted" style="font-size:11.5px; font-weight:600">Saved views:</span>
-      <button type="button" class="chip" [class.on]="!activeViewId()" (click)="resetView()">All ({{ store.state().orgs.length }})</button>
-      @for (v of orgViews(); track v.id) {
-        <button type="button" class="chip" [class.on]="activeViewId() === v.id" (click)="applyView(v)">
-          <span>{{ v.name }}</span>
-          <span class="chip-del" title="Remove view" (click)="$event.stopPropagation(); store.deleteView(v.id)">×</span>
-        </button>
-      }
-      @if (!savingView()) {
-        <button type="button" class="btn btn-sm" (click)="savingView.set(true)">+ Save view</button>
-      } @else {
-        <span style="display:inline-flex; gap:5px; align-items:center">
-          <input class="inp" style="width:150px; padding:3px 8px; font-size:12px" [(ngModel)]="newViewName" placeholder="View name…" (keydown.enter)="confirmSaveView()" />
-          <button type="button" class="btn btn-sm btn-primary" (click)="confirmSaveView()">Save</button>
-          <button type="button" class="btn btn-sm" (click)="savingView.set(false)">×</button>
-        </span>
-      }
-    </div>
+    <app-filter-bar
+      allLabel="Views: All ({{ store.state().orgs.length }})"
+      [views]="orgViews()"
+      [activeViewId]="activeViewId()"
+      [query]="q()"
+      placeholder="Search org name, domain, ID, or tier:paid status:active…"
+      [activeFiltersCount]="filterChips().length"
+      [chips]="filterChips()"
+      (queryChange)="q.set($event); activeViewId.set(null); page.set(0)"
+      (selectView)="onSelectView($event)"
+      (saveView)="onSaveView($event)"
+      (removeChip)="removeChip($event)"
+      (clearAll)="resetView()"
+    >
+      <div class="field">
+        <label>Health</label>
+        <select class="sel" [ngModel]="chip()" (ngModelChange)="setChip($event)">
+          <option value="all">All ({{ store.state().orgs.length }})</option>
+          <option value="expiring">Expiring ≤ 7d ({{ counts().expiring }})</option>
+          <option value="low">Low balance ({{ counts().low }})</option>
+          <option value="trial">Trials ({{ counts().trial }})</option>
+          <option value="suspended">Suspended ({{ counts().suspended }})</option>
+          <option value="internal">Internal ({{ counts().internal }})</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Tier</label>
+        <select class="sel" [ngModel]="fTier()" (ngModelChange)="fTier.set($event); page.set(0)">
+          <option value="">All tiers</option>
+          <option value="paid">Paid</option>
+          <option value="trial">Trial</option>
+          <option value="free">Free</option>
+          <option value="internal">Internal</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Status</label>
+        <select class="sel" [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event); page.set(0)">
+          <option value="">All statuses</option>
+          <option value="active">Active</option>
+          <option value="trial">Trial</option>
+          <option value="suspended">Suspended</option>
+          <option value="closed">Closed</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Plan</label>
+        <select class="sel" [ngModel]="fPlan()" (ngModelChange)="fPlan.set($event); page.set(0)">
+          <option value="">All plans</option>
+          @for (p of store.state().plans; track p.id) { <option [value]="p.id">{{ p.name }}</option> }
+        </select>
+      </div>
+      <div class="field">
+        <label>Workspace type</label>
+        <select class="sel" [ngModel]="fType()" (ngModelChange)="fType.set($event); page.set(0)">
+          <option value="">All types</option>
+          <option value="customer">Customer</option>
+          <option value="trial">Trial</option>
+          <option value="internal">Internal</option>
+        </select>
+      </div>
 
-    <div class="chips">
-      <button class="chip" [class.on]="chip() === 'all'" (click)="setChip('all')">All <b>{{ store.state().orgs.length }}</b></button>
-      <button class="chip" [class.on]="chip() === 'expiring'" (click)="setChip('expiring')">Expiring ≤ 7d <b>{{ counts().expiring }}</b></button>
-      <button class="chip" [class.on]="chip() === 'low'" (click)="setChip('low')">Low balance <b>{{ counts().low }}</b></button>
-      <button class="chip" [class.on]="chip() === 'trial'" (click)="setChip('trial')">Trials <b>{{ counts().trial }}</b></button>
-      <button class="chip" [class.on]="chip() === 'suspended'" (click)="setChip('suspended')">Suspended <b>{{ counts().suspended }}</b></button>
-      <button class="chip" [class.on]="chip() === 'internal'" (click)="setChip('internal')">Internal <b>{{ counts().internal }}</b></button>
-    </div>
-
-    <div class="toolbar">
-      <input class="inp" style="min-width:290px" [ngModel]="q()" (ngModelChange)="q.set($event); activeViewId.set(null); page.set(0)" placeholder="Search name, domain, org_ ID, or tier:paid status:active…" />
-      <select class="sel" [ngModel]="fPlan()" (ngModelChange)="fPlan.set($event); page.set(0)">
-        <option value="">All plans</option>
-        @for (p of store.state().plans; track p.id) { <option [value]="p.id">{{ p.name }}</option> }
-      </select>
-      <select class="sel" [ngModel]="sortBy()" (ngModelChange)="sortBy.set($event); page.set(0)">
+      <select sort class="sel" style="width:auto" [ngModel]="sortBy()" (ngModelChange)="sortBy.set($event); page.set(0)">
         <option value="name">Sort: Name</option>
         <option value="expiry">Sort: Access expiry (soonest)</option>
         <option value="balance">Sort: Lowest balance %</option>
         <option value="calls">Sort: Calls (7d)</option>
+        <option value="roi">Sort: ROI (lowest first)</option>
       </select>
-    </div>
-
-    <div class="q-hint">
-      <span>Tokens:</span>
-      <code (click)="appendToken('tier:paid')">tier:paid</code>
-      <code (click)="appendToken('tier:trial')">tier:trial</code>
-      <code (click)="appendToken('status:suspended')">status:suspended</code>
-      <code (click)="appendToken('domain:moglix')">domain:moglix</code>
-      @if (q().trim()) { <a href="javascript:void(0)" (click)="q.set(''); page.set(0)">Clear query</a> }
-    </div>
+    </app-filter-bar>
 
     <div class="card">
       <div class="scroll-x">
@@ -233,8 +254,15 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls';
             </div>
 
             <div class="card card-pad">
-              <div style="font-weight:650; font-size:12.5px; margin-bottom:6px">Workspace Ownership</div>
-              <div style="font-size:12px">Account Owner: <span class="mono">{{ store.staffEmail(po.accountOwnerStaffId) }}</span></div>
+              @let poRoi = store.orgRoi(po.id);
+              <div style="font-weight:650; font-size:12.5px; margin-bottom:6px">Seats, ROI & Ownership</div>
+              <div style="font-size:12px">Seats: <b>{{ store.orgSeatsUsed(po) }} / {{ store.orgSeatLimit(po) ?? '∞' }}</b> · Add-ons: <b>{{ (po.addonIds ?? []).length }}</b></div>
+              <div style="font-size:12px; margin-top:4px">
+                ROI: <b [style.color]="poRoi.roiPct !== null && poRoi.roiPct < 0 ? 'var(--red)' : 'var(--green)'">
+                  {{ poRoi.roiPct === null ? '—' : (poRoi.roiPct >= 0 ? '+' : '') + poRoi.roiPct + '%' }}
+                </b> (Margin {{ store.fmtInr(poRoi.margin) }})
+              </div>
+              <div style="font-size:12px; margin-top:4px">Account Owner: <span class="mono">{{ store.staffEmail(po.accountOwnerStaffId) }}</span></div>
               <div style="font-size:12px; margin-top:4px">7d Calls: <b>{{ store.fmtNum(po.calls7d) }}</b> · Failure rate: <b>{{ po.failureRate7d }}%</b></div>
             </div>
           </div>
@@ -278,8 +306,18 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls';
         <div class="modal" (click)="$event.stopPropagation()">
           <div class="modal-head"><h3>New Organization</h3><button class="btn btn-sm" (click)="showNew.set(false)">×</button></div>
           <div class="modal-body">
-            <div class="field"><label>Organization name</label><input class="inp" [(ngModel)]="newName" placeholder="e.g. Hindalco Packaging" /></div>
-            <div class="field"><label>Verified email domain</label><input class="inp" [(ngModel)]="newDomain" placeholder="e.g. hindalco.com" /></div>
+            <div class="field">
+              <label>Organization name</label>
+              <input class="inp" [(ngModel)]="newName" (ngModelChange)="onNewNameChange($event)" placeholder="e.g. Hindalco Packaging" />
+            </div>
+            <div class="grid-2" style="gap:10px">
+              <div class="field"><label>Verified domain</label><input class="inp" [(ngModel)]="newDomain" placeholder="e.g. hindalco.com" /></div>
+              <div class="field"><label>URL / API slug</label><input class="inp mono" [(ngModel)]="newSlug" (ngModelChange)="slugEdited = true" placeholder="hindalco-packaging" /></div>
+            </div>
+            <div class="field"><label>External ID (CRM / automation key, optional)</label><input class="inp mono" [(ngModel)]="newExternalId" placeholder="e.g. sf_001_hindalco" /></div>
+            <div class="callout" style="font-size:11.5px; padding:7px 10px">
+              <span>ID preview: <code class="mono">org_01j…</code> · slug <code class="mono">{{ previewSlug() }}</code></span>
+            </div>
             <div class="grid-2" style="gap:10px">
               <div class="field"><label>Type</label>
                 <select class="sel" [(ngModel)]="newType">
@@ -301,9 +339,12 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls';
               </div>
             </div>
           </div>
-          <div class="modal-foot">
-            <button class="btn" (click)="showNew.set(false)">Cancel</button>
-            <button class="btn btn-primary" [disabled]="!newName.trim() || !newDomain.trim()" (click)="submitNew()">Create workspace</button>
+          <div class="modal-foot" style="justify-content:space-between">
+            <button type="button" class="btn btn-sm" (click)="copyNewOrgApi()">Copy API request</button>
+            <div style="display:flex; gap:8px">
+              <button class="btn" (click)="showNew.set(false)">Cancel</button>
+              <button class="btn btn-primary" [disabled]="!newName.trim() || !newDomain.trim()" (click)="submitNew()">Create workspace</button>
+            </div>
           </div>
         </div>
       </div>
@@ -317,13 +358,14 @@ export class OrgsComponent {
   chip = signal<QuickChip>('all');
   q = signal('');
   fPlan = signal('');
+  fTier = signal('');
+  fStatus = signal('');
+  fType = signal('');
   sortBy = signal<SortBy>('name');
   page = signal(0);
   pageSize = signal(15);
   showNew = signal(false);
   activeViewId = signal<string | null>(null);
-  savingView = signal(false);
-  newViewName = '';
 
   peekOrg = signal<Org | null>(null);
   selectedMap = signal<Record<string, boolean>>({});
@@ -334,6 +376,9 @@ export class OrgsComponent {
 
   newName = '';
   newDomain = '';
+  newSlug = '';
+  newExternalId = '';
+  slugEdited = false;
   newType: OrgType = 'customer';
   newPlanId = 'plan_trial';
   newOwnerId = 'st_rushil';
@@ -364,6 +409,16 @@ export class OrgsComponent {
     };
   });
 
+  readonly filterChips = computed<FilterChip[]>(() => {
+    const out: FilterChip[] = [];
+    if (this.chip() !== 'all') out.push({ key: 'chip', label: `Health: ${this.chip()}` });
+    if (this.fTier()) out.push({ key: 'tier', label: `Tier: ${this.fTier()}` });
+    if (this.fStatus()) out.push({ key: 'status', label: `Status: ${this.fStatus()}` });
+    if (this.fPlan()) out.push({ key: 'plan', label: `Plan: ${this.store.planName(this.fPlan())}` });
+    if (this.fType()) out.push({ key: 'type', label: `Type: ${this.fType()}` });
+    return out;
+  });
+
   readonly filtered = computed(() => {
     const { tokens, text } = this.store.parseQuery(this.q());
     const ch = this.chip();
@@ -374,18 +429,26 @@ export class OrgsComponent {
       if (ch === 'suspended' && o.status !== 'suspended') return false;
       if (ch === 'internal' && o.type !== 'internal') return false;
       if (this.fPlan() && o.planId !== this.fPlan()) return false;
+      if (this.fTier() && this.store.orgTier(o) !== this.fTier()) return false;
+      if (this.fStatus() && o.status !== this.fStatus()) return false;
+      if (this.fType() && o.type !== this.fType()) return false;
       if (tokens['tier'] && this.store.orgTier(o) !== tokens['tier']) return false;
       if (tokens['status'] && o.status !== tokens['status']) return false;
       if (tokens['type'] && o.type !== tokens['type']) return false;
       if (tokens['plan'] && !o.planId.toLowerCase().includes(tokens['plan'])) return false;
       if (tokens['domain'] && !o.domains.some((d) => d.toLowerCase().includes(tokens['domain']))) return false;
-      if (text && !`${o.name} ${o.domains.join(' ')} ${o.id}`.toLowerCase().includes(text)) return false;
+      if (text && !`${o.name} ${o.slug ?? ''} ${o.externalId ?? ''} ${o.domains.join(' ')} ${o.id}`.toLowerCase().includes(text)) return false;
       return true;
     });
     const s = this.sortBy();
     return [...list].sort((a, b) => {
       if (s === 'balance') return this.store.minutesPctLeft(a) - this.store.minutesPctLeft(b);
       if (s === 'calls') return b.calls7d - a.calls7d;
+      if (s === 'roi') {
+        const ra = this.store.orgRoi(a.id).roiPct ?? 999999;
+        const rb = this.store.orgRoi(b.id).roiPct ?? 999999;
+        return ra - rb;
+      }
       if (s === 'expiry') {
         const ad = a.accessValidUntil ?? '9999-12-31';
         const bd = b.accessValidUntil ?? '9999-12-31';
@@ -423,29 +486,33 @@ export class OrgsComponent {
     this.chip.set('all');
     this.q.set('');
     this.fPlan.set('');
+    this.fTier.set('');
+    this.fStatus.set('');
+    this.fType.set('');
     this.page.set(0);
   }
 
-  applyView(v: { id: string; query: string; chip?: string }): void {
+  onSelectView(id: string | null): void {
+    if (!id) { this.resetView(); return; }
+    const v = this.orgViews().find((x) => x.id === id);
+    if (!v) return;
+    this.resetView();
     this.activeViewId.set(v.id);
     this.q.set(v.query || '');
     this.chip.set((v.chip as QuickChip) || 'all');
+  }
+
+  onSaveView(name: string): void {
+    this.store.saveView('orgs', name, this.q(), this.chip());
+  }
+
+  removeChip(key: string): void {
+    if (key === 'chip') this.chip.set('all');
+    if (key === 'tier') this.fTier.set('');
+    if (key === 'status') this.fStatus.set('');
+    if (key === 'plan') this.fPlan.set('');
+    if (key === 'type') this.fType.set('');
     this.page.set(0);
-  }
-
-  confirmSaveView(): void {
-    if (!this.newViewName.trim()) return;
-    this.store.saveView('orgs', this.newViewName, this.q(), this.chip());
-    this.newViewName = '';
-    this.savingView.set(false);
-  }
-
-  appendToken(tok: string): void {
-    const cur = this.q().trim();
-    if (!cur.includes(tok)) {
-      this.q.set(cur ? `${cur} ${tok}` : tok);
-      this.page.set(0);
-    }
   }
 
   isSelected(id: string): boolean { return !!this.selectedMap()[id]; }
@@ -492,6 +559,9 @@ export class OrgsComponent {
   openNew(): void {
     this.newName = '';
     this.newDomain = '';
+    this.newSlug = '';
+    this.newExternalId = '';
+    this.slugEdited = false;
     this.newType = 'trial';
     this.newPlanId = 'plan_trial';
     this.newValidUntil = addDaysIso(7);
@@ -499,15 +569,45 @@ export class OrgsComponent {
     this.showNew.set(true);
   }
 
+  onNewNameChange(v: string): void {
+    this.newName = v;
+    if (!this.slugEdited) this.newSlug = slugify(v);
+  }
+
+  previewSlug(): string {
+    return slugify(this.newSlug || this.newName) || 'org-slug';
+  }
+
+  copyNewOrgApi(): void {
+    const payload = {
+      method: 'POST',
+      path: '/api/admin/orgs',
+      body: {
+        name: this.newName.trim() || 'Acme Logistics',
+        domain: this.newDomain.trim() || 'acmelogistics.in',
+        slug: this.previewSlug(),
+        ...(this.newExternalId.trim() ? { externalId: this.newExternalId.trim() } : {}),
+        type: this.newType,
+        planId: this.newPlanId,
+        ownerStaffId: this.newOwnerId,
+        accessValidUntil: this.newType === 'internal' ? null : this.newValidUntil,
+      },
+    };
+    navigator.clipboard?.writeText(JSON.stringify(payload, null, 2));
+    this.store.notify('Copied API request JSON');
+  }
+
   submitNew(): void {
-    this.store.createOrg({
+    const res = this.store.createOrg({
       name: this.newName,
       domain: this.newDomain,
+      slug: this.newSlug,
+      externalId: this.newExternalId,
       type: this.newType,
       planId: this.newPlanId,
       ownerStaffId: this.newOwnerId,
       accessValidUntil: this.newValidUntil,
     });
-    this.showNew.set(false);
+    if (res) this.showNew.set(false);
   }
 }

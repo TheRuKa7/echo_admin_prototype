@@ -1,9 +1,9 @@
 import { Component, HostListener, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { OnExpiryAction, Org, RetentionPolicy } from '../data/models';
+import { CustomerRole, CustomerUser, OnExpiryAction, Org, RetentionPolicy } from '../data/models';
 import { MockStoreService } from '../data/mock-store.service';
-import { addDaysIso } from '../data/seed';
+import { CUSTOMER_ROLE_LABELS, addDaysIso } from '../data/seed';
 import { PagerComponent } from '../shared/pager.component';
 
 type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agents' | 'sessions';
@@ -63,9 +63,31 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             <div class="kpi-sub">{{ o.failureRate7d }}% failure rate</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Members / Agents</div>
-            <div class="kpi-val">{{ orgUsers().length }} / {{ orgAgents().length }}</div>
-            <div class="kpi-sub">SSO: {{ o.ssoMode }}</div>
+            <div class="kpi-label">Seats / Agents</div>
+            <div class="kpi-val">{{ store.orgSeatsUsed(o) }} / {{ store.orgSeatLimit(o) ?? '∞' }}</div>
+            <div class="kpi-sub">{{ orgAgents().length }} agents · SSO: {{ o.ssoMode }}</div>
+          </div>
+          @let roi = store.orgRoi(o.id);
+          <div class="kpi">
+            <div class="kpi-label">Workspace ROI</div>
+            <div class="kpi-val" [style.color]="roi.roiPct !== null && roi.roiPct < 0 ? 'var(--red)' : 'var(--green)'">
+              {{ roi.roiPct === null ? '—' : (roi.roiPct >= 0 ? '+' : '') + roi.roiPct + '%' }}
+            </div>
+            <div class="kpi-sub">Margin {{ store.fmtInr(roi.margin) }} ({{ roi.marginPct === null ? '—' : roi.marginPct + '%' }})</div>
+          </div>
+        </div>
+
+        <div class="card card-pad" style="margin-bottom:14px">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px">
+            <h3 style="margin:0; font-size:14px">Unit Economics & Cost Breakdown</h3>
+            <span class="muted" style="font-size:12px">Rev {{ store.fmtInr(roi.revenue) }} − Total Cost {{ store.fmtInr(roi.cost) }} = <b>{{ store.fmtInr(roi.margin) }}</b></span>
+          </div>
+          <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:12px">
+            <span>Telecom: <b class="mono">{{ store.fmtInr(roi.telecom) }}</b></span>
+            <span>STT: <b class="mono">{{ store.fmtInr(roi.stt) }}</b></span>
+            <span>LLM: <b class="mono">{{ store.fmtInr(roi.llm) }}</b></span>
+            <span>TTS: <b class="mono">{{ store.fmtInr(roi.tts) }}</b></span>
+            <span>Exempt QA/Internal: <b class="mono">{{ store.fmtInr(roi.exemptCost) }}</b></span>
           </div>
         </div>
 
@@ -151,8 +173,16 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             }
           </div>
         }
-        <div class="toolbar">
-          <input class="inp" [ngModel]="userQ()" (ngModelChange)="userQ.set($event); userMenuId.set(null)" placeholder="Filter org members…" />
+        <div class="toolbar" style="justify-content:space-between">
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+            <input class="inp" [ngModel]="userQ()" (ngModelChange)="userQ.set($event); userMenuId.set(null)" placeholder="Filter org members…" />
+            <span class="pill" [class.pill-red]="store.orgSeatLimit(o) !== null && store.orgSeatsUsed(o) >= store.orgSeatLimit(o)!">
+              Seats: {{ store.orgSeatsUsed(o) }} / {{ store.orgSeatLimit(o) ?? '∞' }}
+            </span>
+          </div>
+          @if (store.can('users.write')) {
+            <button class="btn btn-primary" (click)="openAddUser(o)">+ Add user</button>
+          }
         </div>
         <div class="card">
           <div class="scroll-x">
@@ -180,6 +210,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
                           <button class="menu-item" [class.danger]="u.active" (click)="userMenuId.set(null); toggleUser(u.id)">
                             {{ u.active ? 'Deactivate member' : 'Reactivate member' }}
                           </button>
+                          <button class="menu-item danger" (click)="userMenuId.set(null); openRemoveUser(u)">Remove from org</button>
                         </div>
                       }
                     </td>
@@ -225,6 +256,69 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             <button class="btn" (click)="openExtendAccess(o)">Extend access</button>
           </div>
         }
+
+        <!-- Seats, Enterprise Features & Add-ons -->
+        <div class="card card-pad" style="margin-bottom:14px; display:grid; gap:12px">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">
+            <div>
+              <h3 style="margin:0; font-size:14px">Seats & Enterprise Features</h3>
+              <div class="muted" style="font-size:12px">
+                @let seatLim = store.orgSeatLimit(o);
+                @let seatsUsed = store.orgSeatsUsed(o);
+                Seats: <b>{{ seatsUsed }} / {{ seatLim ?? '∞' }}</b>
+                @if (store.addonMrr(o)) { · Add-on MRR: <b>{{ store.fmtInr(store.addonMrr(o)) }}/mo</b> }
+              </div>
+            </div>
+            @if (seatLim !== null) {
+              <div class="bar" [class.low]="seatsUsed >= seatLim" style="min-width:160px">
+                <span [style.width.%]="seatLim ? MathMin(100, (seatsUsed / seatLim) * 100) : 0"></span>
+              </div>
+            }
+          </div>
+
+          <div style="display:flex; gap:6px; flex-wrap:wrap">
+            @for (feat of store.orgFeatures(o); track feat.feature) {
+              <span class="pill" [class.pill-indigo]="feat.source === 'plan'" [class.pill-green]="feat.source === 'addon'">
+                {{ feat.label }} ({{ feat.source }})
+              </span>
+            } @empty {
+              <span class="muted" style="font-size:12px">No enterprise add-on features enabled on this plan yet.</span>
+            }
+          </div>
+
+          <div style="border-top:1px solid var(--ds-border); padding-top:10px; display:grid; gap:10px">
+            <div class="muted" style="font-size:12px; font-weight:600">Toggle Enterprise Add-ons</div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px">
+              @for (a of store.addonsCatalog(); track a.id) {
+                <label style="display:flex; align-items:flex-start; gap:7px; font-size:12.5px; cursor:pointer">
+                  <input type="checkbox" [checked]="hasDraftAddon(a.id)" [disabled]="!canEditAddons()" (change)="toggleDraftAddon(a.id)" />
+                  <div>
+                    <div><b>{{ a.name }}</b> <span class="muted">({{ store.fmtInr(a.priceInrMonthly) }}/mo)</span></div>
+                    <div class="muted" style="font-size:11px">{{ a.description }}</div>
+                  </div>
+                </label>
+              }
+            </div>
+            <div class="grid-2" style="gap:10px">
+              <div class="field">
+                <label>Seat limit override (blank = plan + add-ons default)</label>
+                <input type="number" class="inp" [(ngModel)]="draftSeatOverride" [disabled]="!canEditAddons()" placeholder="Plan default" />
+              </div>
+              <div class="field">
+                <label>Reason for seat / add-on change</label>
+                <input class="inp" [(ngModel)]="addonReason" [disabled]="!canEditAddons()" placeholder="e.g. Enabled PII Redaction add-on" />
+              </div>
+            </div>
+            <div style="display:flex; justify-content:flex-end">
+              <button
+                class="btn btn-primary"
+                [disabled]="!canEditAddons() || !addonReason.trim()"
+                [title]="canEditAddons() ? 'Save add-ons & seat limit' : store.whyDenied('plans.write')"
+                (click)="saveAddonsAndSeats(o)"
+              >{{ store.isSuperAdmin() ? 'Save add-ons & seats' : 'Send to Approvals' }}</button>
+            </div>
+          </div>
+        </div>
 
         <!-- Credit Lots (FIFO Expiring Pools) -->
         <div class="card" style="margin-bottom:14px">
@@ -540,6 +634,59 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           </div>
         </div>
       }
+
+      @if (modal() === 'addUser') {
+        <div class="modal-backdrop" (click)="modal.set(null)">
+          <div class="modal" (click)="$event.stopPropagation()">
+            <div class="modal-head"><h3>Add User · {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
+            <div class="modal-body">
+              @let sLimit = store.orgSeatLimit(o);
+              @let sUsed = store.orgSeatsUsed(o);
+              <div class="callout" [class.callout-warn]="sLimit !== null && sUsed >= sLimit">
+                <span>Seats: <b>{{ sUsed }} / {{ sLimit ?? '∞' }}</b></span>
+                @if (sLimit !== null && sUsed >= sLimit) {
+                  <span>Limit reached · Add Extra seats or raise plan limit</span>
+                }
+              </div>
+              <div class="field"><label>Work email</label><input class="inp" [(ngModel)]="uEmail" placeholder="e.g. anita@company.in" /></div>
+              <div class="field"><label>Full name</label><input class="inp" [(ngModel)]="uName" placeholder="e.g. Anita Deshmukh" /></div>
+              <div class="grid-2" style="gap:10px">
+                <div class="field"><label>Workspace role</label>
+                  <select class="sel" [(ngModel)]="uRole">
+                    @for (r of customerRoles; track r) { <option [value]="r">{{ customerRoleLabels[r] }}</option> }
+                  </select>
+                </div>
+                <div class="field"><label>External ID (optional)</label><input class="inp mono" [(ngModel)]="uExternalId" placeholder="crm_usr_901" /></div>
+              </div>
+              <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. Onboarding logistics ops lead" /></div>
+            </div>
+            <div class="modal-foot">
+              <button class="btn" (click)="modal.set(null)">Cancel</button>
+              <button
+                class="btn btn-primary"
+                [disabled]="!uEmail.trim() || !uName.trim() || !mReason.trim() || (sLimit !== null && sUsed >= sLimit)"
+                (click)="submitAddUser(o.id)"
+              >{{ store.isSuperAdmin() ? 'Add user' : 'Send to Approvals' }}</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (modal() === 'removeUser' && targetUser()) {
+        <div class="modal-backdrop" (click)="modal.set(null)">
+          <div class="modal" (click)="$event.stopPropagation()">
+            <div class="modal-head"><h3>Remove User from {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
+            <div class="modal-body">
+              <p class="sec" style="margin:0">Removing <b class="mono">{{ targetUser()!.email }}</b> revokes access to this workspace immediately.</p>
+              <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. Offboarded vendor" /></div>
+            </div>
+            <div class="modal-foot">
+              <button class="btn" (click)="modal.set(null)">Cancel</button>
+              <button class="btn btn-danger" [disabled]="!mReason.trim()" (click)="submitRemoveUser()">Remove user</button>
+            </div>
+          </div>
+        </div>
+      }
     } @else {
       <div class="empty">Organization not found. <a routerLink="/orgs">Back</a></div>
     }
@@ -581,7 +728,8 @@ export class OrgDetailComponent {
 
   orgId = signal('');
   tab = signal<OrgTab>('overview');
-  modal = signal<'assignPlan' | 'extendAccess' | 'unlock' | 'session' | 'lifecycle' | null>(null);
+  modal = signal<'assignPlan' | 'extendAccess' | 'unlock' | 'session' | 'lifecycle' | 'addUser' | 'removeUser' | null>(null);
+  targetUser = signal<CustomerUser | null>(null);
   editing = signal(false);
   editReason = '';
   purgePreview = signal<number | null>(null);
@@ -591,6 +739,17 @@ export class OrgDetailComponent {
   userMenuId = signal<string | null>(null);
   menuX = 0;
   menuY = 0;
+
+  readonly customerRoles: CustomerRole[] = ['org_admin', 'org_agent_admin', 'campaign_manager', 'viewer'];
+  readonly customerRoleLabels = CUSTOMER_ROLE_LABELS;
+  uEmail = '';
+  uName = '';
+  uRole: CustomerRole = 'campaign_manager';
+  uExternalId = '';
+
+  draftAddons: string[] = [];
+  draftSeatOverride: number | null = null;
+  addonReason = '';
 
   editDomains = '';
   editSso: Org['ssoMode'] = 'Google Workspace';
@@ -642,6 +801,9 @@ export class OrgDetailComponent {
         this.editDomains = o.domains.join(', ');
         this.editSso = o.ssoMode;
         this.editOwner = o.accountOwnerStaffId;
+        this.draftAddons = [...(o.addonIds ?? [])];
+        this.draftSeatOverride = o.seatLimitOverride ?? null;
+        this.addonReason = '';
       }
       const ret = this.store.state().retentionPolicies.find((r) => r.orgId === id);
       this.retDraft.set(ret ? { ...ret } : null);
@@ -671,6 +833,55 @@ export class OrgDetailComponent {
   forceReinvite(userId: string): void { this.store.forceReinvite(userId); }
   resetMfa(userId: string): void { this.store.resetUserMfa(userId, 'MFA reset via support'); }
   toggleUser(userId: string): void { this.store.toggleUserActive(userId, 'Toggled active state'); }
+
+  MathMin(a: number, b: number): number { return Math.min(a, b); }
+
+  canEditAddons(): boolean {
+    return this.store.can('plans.write') || this.store.can('orgs.write');
+  }
+  hasDraftAddon(id: string): boolean {
+    return this.draftAddons.includes(id);
+  }
+  toggleDraftAddon(id: string): void {
+    this.draftAddons = this.hasDraftAddon(id) ? this.draftAddons.filter((x) => x !== id) : [...this.draftAddons, id];
+  }
+  saveAddonsAndSeats(o: Org): void {
+    this.store.setOrgAddons(o.id, this.draftAddons, this.addonReason);
+    if ((o.seatLimitOverride ?? null) !== (this.draftSeatOverride ?? null)) {
+      this.store.setSeatOverride(o.id, this.draftSeatOverride === undefined || this.draftSeatOverride === ('' as any) ? null : Number(this.draftSeatOverride), this.addonReason);
+    }
+    this.addonReason = '';
+  }
+
+  openAddUser(o: Org): void {
+    this.uEmail = '';
+    this.uName = '';
+    this.uRole = 'campaign_manager';
+    this.uExternalId = '';
+    this.mReason = '';
+    this.modal.set('addUser');
+  }
+  submitAddUser(orgId: string): void {
+    const ok = this.store.addUserToOrg(
+      { orgId, email: this.uEmail, name: this.uName, role: this.uRole, externalId: this.uExternalId },
+      this.mReason
+    );
+    if (ok !== null || !this.store.isSuperAdmin()) this.modal.set(null);
+  }
+
+  openRemoveUser(u: CustomerUser): void {
+    this.targetUser.set(u);
+    this.mReason = '';
+    this.modal.set('removeUser');
+  }
+  submitRemoveUser(): void {
+    const u = this.targetUser();
+    if (!u) return;
+    if (this.store.removeUserFromOrg(u.id, this.mReason)) {
+      this.modal.set(null);
+      this.targetUser.set(null);
+    }
+  }
 
   openUnlockAdmin(): void {
     const owner = this.orgUsers().find((u) => u.role === 'org_admin') || this.orgUsers()[0];

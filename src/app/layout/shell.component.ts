@@ -17,7 +17,10 @@ interface NavGroup {
   imports: [RouterOutlet, RouterLink, RouterLinkActive, FormsModule, CommandPaletteComponent],
   template: `
     <div class="app-wrap">
-      <aside class="sidebar">
+      @if (mobileNavOpen()) {
+        <div class="sb-backdrop" (click)="mobileNavOpen.set(false)"></div>
+      }
+      <aside class="sidebar" [class.open]="mobileNavOpen()">
         <div class="sb-brand">
           <img class="logo-img" src="favicon.svg" alt="Echo" />
           <div>
@@ -34,7 +37,7 @@ interface NavGroup {
                 @if (g.preview) { <span class="pill pill-indigo" style="font-size:10px; padding:1px 6px">Preview</span> }
               </div>
               @for (it of g.items; track it.path) {
-                <a class="sb-link" [routerLink]="it.path" routerLinkActive="active">
+                <a class="sb-link" [routerLink]="it.path" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                   <span>{{ it.label }}</span>
                   @if (it.badge && it.badge(); as cnt) {
                     <span class="sb-badge">{{ cnt }}</span>
@@ -48,7 +51,7 @@ interface NavGroup {
             <div class="sb-group">
               <div class="sb-group-head"><span>★ Pinned Orgs</span></div>
               @for (o of store.pinnedOrgs(); track o.id) {
-                <a class="sb-link" [routerLink]="['/orgs', o.id]" routerLinkActive="active" [title]="o.name">
+                <a class="sb-link" [routerLink]="['/orgs', o.id]" routerLinkActive="active" [title]="o.name" (click)="mobileNavOpen.set(false)">
                   <span class="trunc">{{ o.name }}</span>
                 </a>
               }
@@ -59,7 +62,7 @@ interface NavGroup {
             <div class="sb-group">
               <div class="sb-group-head"><span>Recent</span></div>
               @for (o of store.recentOrgs(); track o.id) {
-                <a class="sb-link" [routerLink]="['/orgs', o.id]" routerLinkActive="active" [title]="o.name">
+                <a class="sb-link" [routerLink]="['/orgs', o.id]" routerLinkActive="active" [title]="o.name" (click)="mobileNavOpen.set(false)">
                   <span class="trunc">{{ o.name }}</span>
                 </a>
               }
@@ -75,9 +78,11 @@ interface NavGroup {
       <div class="main-col">
         <header class="topbar">
           <div class="tb-left">
+            <button type="button" class="btn btn-sm nav-toggle" aria-label="Menu" (click)="mobileNavOpen.set(!mobileNavOpen())">☰</button>
             <span class="pill pill-indigo" style="font-weight:700; letter-spacing:0.04em">STAFF</span>
             <button type="button" class="cmd-trigger" (click)="store.cmdkOpen.set(true)">
-              <span class="muted">Jump to org, user (u:), or action (>)…</span>
+              <span class="muted cmd-long">Jump to org, user (u:), or action (>)…</span>
+              <span class="muted cmd-short">Search…</span>
               <span class="pill mono" style="font-size:10.5px; padding:1px 6px">⌘K</span>
             </button>
           </div>
@@ -93,7 +98,7 @@ interface NavGroup {
             </label>
             }
             <span class="acting-box" title="Signed-in staff account">
-              <span class="mono">{{ store.activeStaff().email }}</span>
+              <span class="mono staff-email">{{ store.activeStaff().email }}</span>
               <span class="pill pill-indigo">{{ roleLabels[store.activeStaff().role] }}</span>
             </span>
 
@@ -167,8 +172,11 @@ interface NavGroup {
     .tb-left, .tb-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .cmd-trigger { display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--ds-border-strong); background: var(--ds-surface-sunken); cursor: pointer; font-size: 12.5px; min-width: 280px; }
     .cmd-trigger:hover { border-color: var(--admin-accent); }
+    .cmd-short { display: none; }
+    .nav-toggle { display: none; }
+    .sb-backdrop { display: none; }
     .acting-box { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-    .tb-sel { padding: 4px 8px; font-size: 12px; width: auto; min-width: 195px; }
+    .tb-sel { padding: 4px 8px; font-size: 12px; width: auto; min-width: 95px; }
 
     .session-banner { background: var(--amber-bg); border-bottom: 1px solid var(--amber-border); color: var(--amber-ink); padding: 8px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12.5px; }
     .content { padding: 20px 24px 36px; max-width: 1380px; width: 100%; }
@@ -178,6 +186,22 @@ interface NavGroup {
     .toast-warn { background: #92400e; color: #fffbeb; }
     .toast-err { background: #991b1b; color: #fef2f2; }
     .toast-x { border: none; background: transparent; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; }
+
+    @media (max-width: 1024px) {
+      .nav-toggle { display: inline-flex; }
+      .sb-backdrop { display: block; position: fixed; inset: 0; background: var(--ds-overlay); z-index: 885; }
+      .sidebar { position: fixed; left: -240px; top: 0; bottom: 0; width: 228px; z-index: 890; transition: left 0.18s ease; box-shadow: 8px 0 28px rgba(0,0,0,0.24); }
+      .sidebar.open { left: 0; }
+      .topbar { padding: 7px 14px; }
+      .staff-email { display: none; }
+      .cmd-trigger { min-width: 0; gap: 10px; }
+      .cmd-long { display: none; }
+      .cmd-short { display: inline; }
+    }
+    @media (max-width: 768px) {
+      .content { padding: 14px 14px 28px; }
+      .session-banner { padding: 8px 14px; }
+    }
   `],
 })
 export class ShellComponent {
@@ -185,6 +209,7 @@ export class ShellComponent {
   private readonly router = inject(Router);
   readonly roleLabels = ROLE_LABELS;
   acctOpen = signal(false);
+  mobileNavOpen = signal(false);
 
   readonly groups: NavGroup[] = [
     {

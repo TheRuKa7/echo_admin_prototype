@@ -125,21 +125,30 @@ flowchart TB
 - **Unified Search:** Combines Saved Views (`MFA Disabled`, `Org Admins`, `Invite Pending`), structured query bar (`mfa:off`, `role:org_admin`, `status:pending`, `tier:paid`, `domain:`), AND 7 per-column header filters (`User ID`, `Email`, `Org ID`, `Org type`, `Plan status`, `Role`, `Status`).
 - **Slide-Over User Inspector & Cross-Org Rescue:** Clicking `Peek` lists **all workspace memberships** sharing that email (e.g., `aarav.bose@partnerops.in` across `Moglix` + `PI Industries`), inline `Reset MFA` / `Send re-invite`, and `Open Full Profile ↗` (`/users/:id`). Multi-select Bulk Bar supports `Reset MFA`, `Send re-invite`, `Deactivate`, and `Export CSV`.
 
-### 7.3 Cursor Pagination, Command Palette, Flags & Audit
+### 7.3 Cursor Pagination, Command Palette, Flags, Audit & Responsive Filter Bar
 - **Keyset Cursor Pager (`PagerComponent`):** Replaces naive offset numbering with keyset token display (`cursor: cur_XXXXXX`), `« First`, `‹ Prev`, `Next ›`, and `15 / 25 / 50` row selector.
-- **Power `⌘K` Palette:** Supports `★ Pinned Workspaces`, `>` Quick Actions (`Find orgs expiring <= 7d`, `Audit MFA-disabled users`, `Review pending Change Requests`), `o:` Org search, `u:` User search, and live index telemetry.
+- **Power `⌘K` Palette:** Supports `★ Pinned Workspaces`, `>` Quick Actions, `o:` Org search, `u:` User search (displaying ID, full name, email, and org), and live index telemetry.
+- **Compact `FilterBarComponent` & Mobile Sheet:** Replaces stacked Saved View bars, quick-chip rows, and per-column header inputs across `#/orgs`, `#/users`, and `#/audit` with one compact bar (`Views ▾`, `Search`, `Filters (N)` popover / `<= 640px` bottom sheet, `Sort`) plus removable active chips and `Clear all`.
+- **Responsive Breakpoints (`1280px` -> `390px`):** Off-canvas hamburger sidebar below `1024px`; `2-col` KPI grids, stacked headers, sticky first table columns, and full-width drawers/modals below `768px`; `1-col` KPI grids at `<= 420px`.
 - **Segment-Based Feature Flags (`#/flags`):** Supports `All orgs`, `By segments` (`Paid`, `Trial`, `Free`, `Internal`, `Expiring <= 7d`, `Low balance`), or `Specific orgs` include/exclude lists with a real-time **Estimated Reach** counter (`~N orgs (X%)`).
-- **Partitioned Audit Log (`#/audit`):** Filters across time windows (`Last 24h`, `7d`, `30d`, `All`), Action Categories (`Support sessions`, `Users & RBAC`, `Orgs & tenure`, `Plans & credits`, `Retention`, `Feature flags`, `Approvals`), Org picker, `PII viewed only`, and CSV export.
+- **Partitioned Audit Log (`#/audit`):** Filters via compact popover across time windows (`24h`, `7d`, `30d`, `All`), Categories, Org picker, `PII viewed only`, and CSV export.
+
+### 7.4 ROI Analytics, Seats, Enterprise Features, Add-Ons & User Lifecycle
+- **Per-Org & Portfolio ROI Model:** Derived from `MonthlyUsage`: `vendorCost = telecom + stt + llm + tts`, `totalCost = vendorCost + exemptCost`, `margin = revenue - totalCost`, `roiPct = totalCost > 0 ? margin / totalCost * 100 : null` (`—` when cost is zero). `Overview` shows **Portfolio ROI** (separating customer org margin from internal R&D cost) + period-selectable **Top 5 / Bottom 5 ROI by Org**; `Org -> Overview` displays full unit-economics cost breakdown; `#/billing` includes per-org ROI `%`.
+- **Plans: Seat Limits, Enterprise Features & Add-Ons:** Plans configure `seatLimit` (`null` = unlimited) and 8 `PlanFeature` flags (`pii_redaction`, `sso_enforced`, `audit_export`, `custom_retention`, `api_access`, `data_residency_in`, `priority_support`, `sandbox_env`). Workspaces can attach monthly **Add-ons** (`+10 User Seats`, `PII Redaction Pack`, `Enforced SSO`, etc.) or `seatLimitOverride` via `Org -> Plan & credits` (governed by `submitChange('org_addons', ...)` Change Requests).
+- **Add & Remove Users (`Org -> Users`, `#/users`, `/users/:id`):** Adding a user enforces valid normalized email, uniqueness per org, idempotent `externalId` dedupe, domain warning for external emails, and hard **Seat Limit** blocking (`orgSeatsUsed >= orgSeatLimit`). Removing a user blocks removing the last active `org_admin` (`"Assign another Org Admin first"`) and routes through Change Requests.
+- **Automation & Standard Identifiers (`src/app/data/ids.ts`):** All newly provisioned entities generate **typed lowercase ULIDs** (`org_01...`, `usr_01...`, `lot_01...`, `led_01...`, `apr_01...`, `aud_01...`), normalized kebab `slug`, and optional `externalId` idempotency keys, plus `"Copy API request"` in `+ New organization`.
 
 ---
 
 ## 8. Acceptance Criteria
 
 - Standalone Angular bundle builds cleanly with zero errors and deploys to `https://theruka7.github.io/echo_admin_prototype/`.
-- `MVP` and `Full` release modes cleanly gate sidebar navigation, Org Detail tabs, and `⌘K` results while preserving direct access via `releaseGuard`.
-- All 4 staff roles (`super_admin`, `admin`, `account_manager`, `developer` with PII masking) and 4 customer roles (`org_admin`, `org_agent_admin`, `campaign_manager`, `viewer`) enforce exact permissions, and non-super-admin mutations queue in `#/approvals`.
-- `Orgs` (`105` seeded / `128,450` indexed) and `Users` (`320` seeded / `2,840,920` indexed) deliver Saved Views, structured query tokens, column filters, Slide-over `Peek` drawers, `★` Pinned workspaces, keyset cursor pagination, and Bulk Action bars with zero broken routes or console errors.
-- Feature Flags evaluate `All` / `By segments` / `Specific orgs` + Excludes + Reach estimation, and Audit Log filters by Time Window and Category smoothly.
+- `Overview`, `Org -> Overview`, and `#/billing` accurately compute and render per-org and Portfolio ROI (`%` and INR margin).
+- Plans edit `seatLimit` + enterprise features; `Org -> Plan & credits` manages seat bars, add-ons, and overrides via Change Requests.
+- `Org -> Users` supports `+ Add user` (blocked at seat limit) and `Remove from org` (blocked on last active `org_admin`).
+- `+ New organization` generates typed ULID IDs (`org_01...`), validates domain/slug/`externalId`, and copies valid `POST /api/admin/orgs` JSON.
+- `Orgs`, `Users`, and `Audit` share compact `FilterBarComponent`, and the full app adapts cleanly at `1280x720`, `768x1024`, and `390x844` with zero horizontal page overflow.
 
 ---
 

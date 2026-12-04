@@ -26,6 +26,13 @@ import { PagerComponent } from '../shared/pager.component';
       <div class="kpi"><div class="kpi-label">Revenue ({{ month() }})</div><div class="kpi-val">{{ store.fmtInr(totals().rev) }}</div></div>
       <div class="kpi"><div class="kpi-label">Vendor + exempt cost</div><div class="kpi-val">{{ store.fmtInr(totals().cost + totals().exCost) }}</div></div>
       <div class="kpi"><div class="kpi-label">Gross margin</div><div class="kpi-val">{{ totalMarginPct() }}</div></div>
+      <div class="kpi">
+        <div class="kpi-label">Month ROI</div>
+        <div class="kpi-val" [style.color]="totalRoiPct() !== null && totalRoiPct()! < 0 ? 'var(--red)' : 'var(--green)'">
+          {{ totalRoiPct() === null ? '—' : (totalRoiPct()! >= 0 ? '+' : '') + totalRoiPct() + '%' }}
+        </div>
+        <div class="kpi-sub">Net margin ÷ total cost</div>
+      </div>
       <div class="kpi"><div class="kpi-label">Exempt cost</div><div class="kpi-val">{{ store.fmtInr(totals().exCost) }}</div><div class="kpi-sub">{{ store.fmtNum(totals().exMin) }}m internal/support</div></div>
     </div>
 
@@ -36,9 +43,10 @@ import { PagerComponent } from '../shared/pager.component';
     <div class="card">
       <div class="scroll-x">
         <table class="tbl">
-          <thead><tr><th>Organization</th><th class="r">Paid Min</th><th class="r">Revenue</th><th class="r">Vendor Cost</th><th class="r">Exempt Cost</th><th class="r">Margin</th></tr></thead>
+          <thead><tr><th>Organization</th><th class="r">Paid Min</th><th class="r">Revenue</th><th class="r">Vendor Cost</th><th class="r">Exempt Cost</th><th class="r">Margin</th><th class="r">ROI</th></tr></thead>
           <tbody>
             @for (r of paged(); track r.orgId) {
+              @let roi = rowRoi(r);
               <tr>
                 <td><a class="mono" [routerLink]="['/orgs', r.orgId]">{{ r.orgId }}</a></td>
                 <td class="r">{{ store.fmtNum(r.paidMinutes) }}</td>
@@ -46,9 +54,10 @@ import { PagerComponent } from '../shared/pager.component';
                 <td class="r">{{ store.fmtInr(rowCost(r)) }}</td>
                 <td class="r muted">{{ r.exemptMinutes ? store.fmtNum(r.exemptMinutes) + 'm (' + store.fmtInr(r.exemptCostInr) + ')' : '—' }}</td>
                 <td class="r"><b>{{ rowMargin(r) }}</b></td>
+                <td class="r num"><b [style.color]="roi !== null && roi < 0 ? 'var(--red)' : roi !== null ? 'var(--green)' : ''">{{ roi === null ? '—' : (roi >= 0 ? '+' : '') + roi + '%' }}</b></td>
               </tr>
             } @empty {
-              <tr><td colspan="6"><div class="empty">No billing rows for {{ month() }}.</div></td></tr>
+              <tr><td colspan="7"><div class="empty">No billing rows for {{ month() }}.</div></td></tr>
             }
           </tbody>
         </table>
@@ -97,6 +106,15 @@ export class BillingComponent {
   totalMarginPct(): string {
     const t = this.totals();
     return t.rev ? Math.round(((t.rev - t.cost - t.exCost) / t.rev) * 100) + '%' : '—';
+  }
+  rowRoi(r: { revenueInr: number; costTelecomInr: number; costSttInr: number; costLlmInr: number; costTtsInr: number; exemptCostInr: number }): number | null {
+    const c = this.rowCost(r) + r.exemptCostInr;
+    return c ? Math.round(((r.revenueInr - c) / c) * 1000) / 10 : null;
+  }
+  totalRoiPct(): number | null {
+    const t = this.totals();
+    const c = t.cost + t.exCost;
+    return c ? Math.round(((t.rev - c) / c) * 1000) / 10 : null;
   }
   exportCsv(): void {
     this.store.downloadCsv(

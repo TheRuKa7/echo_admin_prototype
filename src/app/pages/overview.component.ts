@@ -1,16 +1,17 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { MockStoreService } from '../data/mock-store.service';
 
 @Component({
   selector: 'app-overview',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, FormsModule],
   template: `
     <div class="page-head">
       <div>
         <h1>Overview</h1>
-        <p>Tenancy health, expiring plans/credits, and pending approvals across {{ store.state().orgs.length }} workspaces.</p>
+        <p>Tenancy health, portfolio ROI, expiring credits, and approvals across {{ store.state().orgs.length }} workspaces.</p>
       </div>
       <div class="head-actions">
         <a class="btn" routerLink="/orgs">Organizations</a>
@@ -32,15 +33,24 @@ import { MockStoreService } from '../data/mock-store.service';
         <div class="kpi-sub">Paid monthly recurring</div>
       </div>
       <div class="kpi">
+        <div class="kpi-label">Portfolio ROI ({{ roiPeriod() ? roiPeriod() + 'm' : 'all' }})</div>
+        <div class="kpi-val" [style.color]="portfolio().roiPct !== null && portfolio().roiPct! < 0 ? 'var(--red)' : 'var(--green)'">
+          {{ portfolio().roiPct === null ? '—' : (portfolio().roiPct! >= 0 ? '+' : '') + portfolio().roiPct + '%' }}
+        </div>
+        <div class="kpi-sub">
+          Margin {{ store.fmtInr(portfolio().margin) }} · {{ store.fmtInr(portfolio().revenue) }} rev / {{ store.fmtInr(portfolio().totalCost) }} cost
+        </div>
+      </div>
+      <div class="kpi">
         <div class="kpi-label">Paid usage (30d)</div>
         <div class="kpi-val">{{ store.fmtNum(paidMinutes30d()) }}m</div>
         <div class="kpi-sub">Deducted from org lots</div>
       </div>
       @if (store.routeEnabled('/billing')) {
       <div class="kpi">
-        <div class="kpi-label">Exempt usage cost</div>
-        <div class="kpi-val">{{ store.fmtInr(exemptStats().cost) }}</div>
-        <div class="kpi-sub">{{ store.fmtNum(exemptStats().mins) }}m internal/support</div>
+        <div class="kpi-label">Exempt / Internal cost</div>
+        <div class="kpi-val">{{ store.fmtInr(portfolio().internalCost + exemptStats().cost) }}</div>
+        <div class="kpi-sub">{{ store.fmtNum(exemptStats().mins) }}m support + internal R&D</div>
       </div>
       }
       <div class="kpi">
@@ -57,7 +67,7 @@ import { MockStoreService } from '../data/mock-store.service';
       }
     </div>
 
-    <div class="grid-2">
+    <div class="grid-2" style="margin-bottom:14px">
       <section class="card">
         <div class="card-head">
           <h2>Priority alerts</h2>
@@ -104,6 +114,59 @@ import { MockStoreService } from '../data/mock-store.service';
         </div>
       </section>
     </div>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>ROI by Organization</h2>
+          <span class="muted" style="font-size:11.5px">Margin ÷ total cost (Telecom + STT + LLM + TTS + Exempt) · Customer workspaces</span>
+        </div>
+        <select class="sel" style="width:auto; padding:4px 8px; font-size:12px" [ngModel]="roiPeriod()" (ngModelChange)="roiPeriod.set(+$event)">
+          <option [ngValue]="1">Last 1 month</option>
+          <option [ngValue]="3">Last 3 months</option>
+          <option [ngValue]="6">Last 6 months</option>
+          <option [ngValue]="0">All seeded</option>
+        </select>
+      </div>
+      <div class="grid-2" style="padding:14px; gap:14px">
+        <div>
+          <div class="muted" style="font-size:11.5px; font-weight:650; text-transform:uppercase; margin-bottom:6px">Top 5 Performers</div>
+          <div class="scroll-x">
+            <table class="tbl">
+              <thead><tr><th>Organization</th><th class="r">Rev</th><th class="r">Cost</th><th class="r">ROI</th></tr></thead>
+              <tbody>
+                @for (r of topRoi(); track r.id) {
+                  <tr>
+                    <td><a class="mono" [routerLink]="['/orgs', r.id]">{{ r.name }}</a></td>
+                    <td class="r num">{{ store.fmtInr(r.revenue) }}</td>
+                    <td class="r num">{{ store.fmtInr(r.cost) }}</td>
+                    <td class="r num"><b [style.color]="r.roiPct !== null && r.roiPct >= 0 ? 'var(--green)' : 'var(--red)'">{{ r.roiPct === null ? '—' : '+' + r.roiPct + '%' }}</b></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <div class="muted" style="font-size:11.5px; font-weight:650; text-transform:uppercase; margin-bottom:6px">Bottom 5 / Negative Margin</div>
+          <div class="scroll-x">
+            <table class="tbl">
+              <thead><tr><th>Organization</th><th class="r">Rev</th><th class="r">Cost</th><th class="r">ROI</th></tr></thead>
+              <tbody>
+                @for (r of bottomRoi(); track r.id) {
+                  <tr>
+                    <td><a class="mono" [routerLink]="['/orgs', r.id]">{{ r.name }}</a></td>
+                    <td class="r num">{{ store.fmtInr(r.revenue) }}</td>
+                    <td class="r num">{{ store.fmtInr(r.cost) }}</td>
+                    <td class="r num"><b [style.color]="r.roiPct !== null && r.roiPct < 0 ? 'var(--red)' : 'var(--green)'">{{ r.roiPct === null ? '—' : (r.roiPct >= 0 ? '+' : '') + r.roiPct + '%' }}</b></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
   `,
   styles: [`
     .alert-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--ds-border); color: var(--ds-text); text-decoration: none; }
@@ -113,6 +176,24 @@ import { MockStoreService } from '../data/mock-store.service';
 })
 export class OverviewComponent {
   readonly store = inject(MockStoreService);
+  roiPeriod = signal<number>(6);
+
+  readonly portfolio = computed(() => this.store.portfolioRoi(this.roiPeriod()));
+
+  readonly orgRoiRows = computed(() => {
+    const m = this.roiPeriod();
+    return this.store.state().orgs
+      .filter((o) => o.type !== 'internal')
+      .map((o) => ({ id: o.id, name: o.name, ...this.store.orgRoi(o.id, m) }))
+      .filter((r) => r.cost > 0 || r.revenue > 0);
+  });
+
+  readonly topRoi = computed(() =>
+    [...this.orgRoiRows()].sort((a, b) => (b.roiPct ?? -9999) - (a.roiPct ?? -9999)).slice(0, 5)
+  );
+  readonly bottomRoi = computed(() =>
+    [...this.orgRoiRows()].sort((a, b) => (a.roiPct ?? 9999) - (b.roiPct ?? 9999)).slice(0, 5)
+  );
 
   readonly activeOrgsCount = computed(() => this.store.state().orgs.filter((o) => o.status === 'active' || o.status === 'trial').length);
   readonly suspendedCount = computed(() => this.store.state().orgs.filter((o) => o.status === 'suspended').length);

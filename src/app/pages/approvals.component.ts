@@ -8,11 +8,14 @@ const KIND_LABELS: Record<ApprovalItem['kind'], string> = {
   org_status: 'Org status',
   org_settings: 'Org settings',
   org_access: 'Access tenure',
+  org_addons: 'Add-ons & seats',
   bulk_org_access: 'Bulk tenure',
   plan_assign: 'Plan assignment',
   plan_save: 'Plan catalog',
   user_role: 'User role',
   user_status: 'User status',
+  user_add: 'Add user',
+  user_remove: 'Remove user',
 };
 
 @Component({
