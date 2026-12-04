@@ -1,6 +1,8 @@
 import { Injectable, computed, effect, signal } from '@angular/core';
 import {
   AdminPermission,
+  ApprovalItem,
+  ChangeKind,
   AdminState,
   CreditLot,
   CustomerRole,
@@ -14,9 +16,9 @@ import {
   StaffMember,
   SupportSession,
 } from './models';
-import { ROLE_LABELS, ROLE_PERMISSIONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
+import { CUSTOMER_ROLE_LABELS, ROLE_LABELS, ROLE_PERMISSIONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
 
-const STORAGE_KEY = 'echo_admin_v3';
+const STORAGE_KEY = 'echo_admin_v4';
 const SSO_KEY = 'echo_admin_sso_staff';
 const RELEASE_KEY = 'echo_admin_release';
 
@@ -25,7 +27,37 @@ export type ReleaseMode = 'mvp' | 'full';
 /** Routes shipped in the MVP release; everything else needs Full. */
 const MVP_ROUTES = new Set(['/overview', '/orgs', '/users', '/plans', '/approvals', '/audit', '/staff']);
 /** Org-detail tabs shipped in the MVP release. */
-const MVP_ORG_TABS = new Set(['overview', 'users', 'credits', 'sessions', 'settings']);
+const MVP_ORG_TABS = new Set(['overview', 'users', 'credits', 'agents', 'sessions']);
+
+/** Permission needed to see each top-level route (nav, Ctrl+K and URL). */
+const ROUTE_PERMS: Record<string, AdminPermission> = {
+  '/overview': 'orgs.read',
+  '/orgs': 'orgs.read',
+  '/users': 'users.read',
+  '/sessions': 'sessions.start',
+  '/plans': 'plans.read',
+  '/billing': 'billing.read',
+  '/approvals': 'approvals.read',
+  '/retention': 'retention.read',
+  '/audit': 'audit.read',
+  '/staff': 'staff.read',
+  '/flags': 'flags.read',
+  '/analytics': 'analytics.read',
+};
+
+/** Permission needed to see each org-detail tab. */
+const ORG_TAB_PERMS: Record<string, AdminPermission> = {
+  overview: 'orgs.read',
+  users: 'users.read',
+  credits: 'plans.read',
+  billing: 'billing.read',
+  retention: 'retention.read',
+  agents: 'orgs.read',
+  sessions: 'audit.read',
+};
+
+/** Customer portal (Echo) the "Log in to customer portal" action opens. */
+export const ECHO_PORTAL_URL = 'https://theruka7.github.io/echo_prototype';
 const AUTH_KEY = 'echo_admin_auth_v1';
 
 export interface ToastMsg {
@@ -39,7 +71,6 @@ export class MockStoreService {
   readonly state = signal<AdminState>(this.loadState());
   readonly signedIn = signal<boolean>(localStorage.getItem(AUTH_KEY) === '1');
   /** SSO identity from login; never changes with the "Act as" demo persona. */
-  readonly signedInStaffId = signal<string>(localStorage.getItem(SSO_KEY) || 'st_rushil');
   readonly activeStaffId = signal<string>(localStorage.getItem(SSO_KEY) || 'st_rushil');
   readonly darkMode = signal<boolean>(localStorage.getItem('echo_admin_dark') === '1');
   readonly toasts = signal<ToastMsg[]>([]);
@@ -65,8 +96,9 @@ export class MockStoreService {
     return Math.max(0, Math.floor((s.expiresAt - this.tick()) / 1000));
   });
 
+  /** Requests waiting on the signed-in staff member. */
   readonly pendingApprovalsCount = computed<number>(
-    () => this.state().approvals.filter((a) => a.status === 'pending').length
+    () => this.state().approvals.filter((a) => a.status === 'pending' && this.canDecide(a)).length
   );
 
   constructor() {
@@ -138,13 +170,11 @@ export class MockStoreService {
 
   resetDemo(): void {
     this.state.set(this.freshSeed());
-    this.activeStaffId.set(this.signedInStaffId());
     this.notify('Demo data restored');
   }
 
   signIn(staffId?: string): void {
     if (staffId) {
-      this.signedInStaffId.set(staffId);
       this.activeStaffId.set(staffId);
       localStorage.setItem(SSO_KEY, staffId);
     }
@@ -174,25 +204,43 @@ export class MockStoreService {
     this.notify(mode === 'mvp' ? 'MVP release: advanced modules hidden' : 'Full release: all modules on');
   }
 
+  /** A route is visible only if the release ships it and the staff role may see it. */
   routeEnabled(path: string): boolean {
-    if (this.releaseMode() === 'full') return true;
-    return MVP_ROUTES.has('/' + path.replace(/^\//, '').split('/')[0]);
+    const root = '/' + path.replace(/^\//, '').split(/[/?#]/)[0];
+    if (this.releaseMode() === 'mvp' && !MVP_ROUTES.has(root)) return false;
+    const perm = ROUTE_PERMS[root];
+    return !perm || this.can(perm);
   }
 
   orgTabEnabled(key: string): boolean {
-    return this.releaseMode() === 'full' || MVP_ORG_TABS.has(key);
+    if (this.releaseMode() === 'mvp' && !MVP_ORG_TABS.has(key)) return false;
+    const perm = ORG_TAB_PERMS[key];
+    return !perm || this.can(perm);
   }
 
-  /** Demo persona switch; always audited against the SSO identity. */
-  actAs(staffId: string): void {
-    if (staffId === this.activeStaffId()) return;
-    this.activeStaffId.set(staffId);
-    const real = this.state().staff.find((s) => s.id === this.signedInStaffId());
-    this.pushAudit('staff.persona.switched', 'global', this.activeStaff().email, `Demo persona set by ${real?.email ?? 'unknown'}`);
+  isSuperAdmin(): boolean {
+    return this.activeStaff().role === 'super_admin';
   }
 
+  staffEmail(staffId: string): string {
+    return this.state().staff.find((s) => s.id === staffId)?.email || staffId;
+  }
+
+  customerRoleLabel(role: CustomerRole): string {
+    return CUSTOMER_ROLE_LABELS[role] || role;
+  }
+
+  /** Free / trial / paid for customer orgs, internal for Cognilix. */
+  orgTier(o: Org): 'internal' | 'free' | 'trial' | 'paid' {
+    if (o.type === 'internal') return 'internal';
+    if (o.type === 'trial') return 'trial';
+    const plan = this.state().plans.find((p) => p.id === o.planId);
+    return plan && plan.priceInr > 0 ? 'paid' : 'free';
+  }
+
+  /** Developers never need customer PII; mask it for them. */
   isReadOnlyPiiMasked(): boolean {
-    return this.activeStaff().role === 'read_only';
+    return this.activeStaff().role === 'developer';
   }
 
   whyDenied(perm: AdminPermission): string {
@@ -382,8 +430,7 @@ export class MockStoreService {
     return 'active';
   }
 
-  extendOrgAccess(orgId: string, newDate: string, onExpiryAction: OnExpiryAction, reason: string): void {
-    if (!this.guard('orgs.write')) return;
+  private applyExtendAccess(orgId: string, newDate: string, onExpiryAction: OnExpiryAction, reason: string): void {
     this.state.update((st) => ({
       ...st,
       orgs: st.orgs.map((o) =>
@@ -399,8 +446,7 @@ export class MockStoreService {
     this.notify(`Access extended to ${newDate}`);
   }
 
-  updateOrgSettings(orgId: string, patch: { domains?: string[]; ssoMode?: Org['ssoMode']; accountOwnerStaffId?: string; status?: OrgStatus }, reason: string): void {
-    if (!this.guard('orgs.write')) return;
+  private applyOrgSettings(orgId: string, patch: { domains?: string[]; ssoMode?: Org['ssoMode']; accountOwnerStaffId?: string; status?: OrgStatus }, reason: string): void {
     this.state.update((st) => ({
       ...st,
       orgs: st.orgs.map((o) => (o.id === orgId ? { ...o, ...patch } : o)),
@@ -410,8 +456,7 @@ export class MockStoreService {
   }
 
   // --- Users ---
-  updateUserRole(userId: string, role: CustomerRole, reason: string): void {
-    if (!this.guard('users.write')) return;
+  private applyUserRole(userId: string, role: CustomerRole, reason: string): void {
     const u = this.state().users.find((x) => x.id === userId);
     if (!u) return;
     this.state.update((st) => ({
@@ -419,14 +464,12 @@ export class MockStoreService {
       users: st.users.map((x) => (x.id === userId ? { ...x, role } : x)),
     }));
     this.pushAudit('user.role.updated', u.orgId, `${u.email} -> ${role}`, reason);
-    this.notify(`${u.name} -> ${role}`);
+    this.notify(`${u.email} -> ${this.customerRoleLabel(role)}`);
   }
 
-  toggleUserActive(userId: string, reason: string): void {
-    if (!this.guard('users.write')) return;
+  private applyUserActive(userId: string, next: boolean, reason: string): void {
     const u = this.state().users.find((x) => x.id === userId);
     if (!u) return;
-    const next = !u.active;
     this.state.update((st) => ({
       ...st,
       users: st.users.map((x) => (x.id === userId ? { ...x, active: next } : x)),
@@ -462,7 +505,7 @@ export class MockStoreService {
   unlockLastAdmin(orgId: string, targetEmail: string, reason: string): void {
     if (!this.guard('users.write')) return;
     const members = this.state().users.filter((u) => u.orgId === orgId);
-    if (members.some((u) => u.active && u.role === 'org_owner')) {
+    if (members.some((u) => u.active && u.role === 'org_admin')) {
       this.notify('Org still has an active owner; unlock is only for locked-out orgs', 'err');
       return;
     }
@@ -473,15 +516,14 @@ export class MockStoreService {
     this.state.update((st) => ({
       ...st,
       orgs: st.orgs.map((o) => (o.id === orgId ? { ...o, lastAdminUnlocked: true } : o)),
-      users: st.users.map((u) => (u.orgId === orgId && u.email === targetEmail ? { ...u, active: true, role: 'org_owner' } : u)),
+      users: st.users.map((u) => (u.orgId === orgId && u.email === targetEmail ? { ...u, active: true, role: 'org_admin' as CustomerRole } : u)),
     }));
     this.pushAudit('org.last_admin.unlocked', orgId, targetEmail, reason);
     this.notify(`Unlocked owner ${targetEmail}`, 'warn');
   }
 
   // --- Plans & Credits ---
-  savePlan(plan: Plan): void {
-    if (!this.guard('plans.write')) return;
+  private applySavePlan(plan: Plan): void {
     const exists = this.state().plans.some((p) => p.id === plan.id);
     this.state.update((st) => ({
       ...st,
@@ -491,8 +533,7 @@ export class MockStoreService {
     this.notify(`Saved "${plan.name}"`);
   }
 
-  assignPlanToOrg(orgId: string, planId: string, effective: 'now' | 'next_period', accessValidUntil: string | null, reason: string): void {
-    if (!this.guard('plans.write')) return;
+  private applyAssignPlan(orgId: string, planId: string, effective: 'now' | 'next_period', accessValidUntil: string | null, reason: string): void {
     const plan = this.state().plans.find((p) => p.id === planId);
     if (!plan) return;
     const validDate = accessValidUntil ?? (plan.defaultTenureDays ? addDaysIso(plan.defaultTenureDays) : null);
@@ -547,135 +588,160 @@ export class MockStoreService {
     this.notify(`Assigned ${plan.name}`);
   }
 
-  requestCreditAdjustment(
-    orgId: string,
-    kind: 'manual_grant' | 'clawback',
-    minutes: number,
-    expiresAt: string | null,
-    reason: string
-  ): 'applied' | 'queued' | 'denied' {
-    if (!this.guard('credits.write')) return 'denied';
-    const me = this.activeStaff();
-    const needsApproval = kind === 'clawback' || minutes > 1000;
-    if (needsApproval) {
-      const apr = {
-        id: 'apr_' + Math.random().toString(36).slice(2, 8),
-        orgId,
-        kind,
-        minutes,
-        expiresAt,
-        reason,
-        requesterStaffId: me.id,
-        requesterName: me.name,
-        requesterRealStaffId: this.signedInStaffId(),
-        requestedAt: new Date().toISOString(),
-        status: 'pending' as const,
-      };
-      this.state.update((st) => ({ ...st, approvals: [apr, ...st.approvals] }));
-      this.pushAudit('credits.approval.requested', orgId, `${kind === 'manual_grant' ? '+' : '-'}${minutes} min`, reason);
-      this.notify(`Queued for second-person approval`, 'warn');
-      return 'queued';
+  // --- Change requests (super admin = final confirmation) ---
+  /** Applies now for a super admin; otherwise queues the change for super admin sign-off. */
+  private submitChange(kind: ChangeKind, orgId: string, summary: string, diff: ApprovalItem['diff'], payload: Record<string, unknown>, reason: string): 'applied' | 'queued' {
+    if (this.isSuperAdmin()) {
+      this.applyChange(kind, orgId, payload, reason);
+      return 'applied';
     }
-    const entry: LedgerEntry = {
-      id: 'led_' + Math.random().toString(36).slice(2, 8),
+    const me = this.activeStaff();
+    const apr: ApprovalItem = {
+      id: 'apr_' + Math.random().toString(36).slice(2, 8),
       orgId,
-      kind: 'manual_grant',
-      minutesDelta: minutes,
-      amountInr: 0,
-      expiresAt,
-      actor: me.email,
+      kind,
+      summary,
+      diff,
+      payload,
       reason,
-      timestamp: new Date().toISOString(),
+      requesterStaffId: me.id,
+      requesterEmail: me.email,
+      requestedAt: new Date().toISOString(),
+      priorApprovals: [],
+      status: 'pending',
     };
-    const lot: CreditLot = {
-      id: 'lot_' + Math.random().toString(36).slice(2, 8),
-      orgId,
-      source: 'grant',
-      label: reason.slice(0, 32) || 'Manual Credit Grant',
-      minutesTotal: minutes,
-      minutesRemaining: minutes,
-      grantedAt: new Date().toISOString().slice(0, 10),
-      expiresAt,
-      status: this.lotStatus(minutes, expiresAt),
-    };
-    this.state.update((st) => ({
-      ...st,
-      orgs: st.orgs.map((o) => (o.id === orgId ? { ...o, minutesIncluded: o.minutesIncluded + minutes } : o)),
-      creditLots: [lot, ...st.creditLots],
-      ledger: [entry, ...st.ledger],
-    }));
-    this.pushAudit('credits.granted', orgId, `+${minutes} min${expiresAt ? ' (exp ' + expiresAt + ')' : ''}`, reason);
-    this.notify(`Granted +${this.fmtNum(minutes)} min`);
-    return 'applied';
+    this.state.update((st) => ({ ...st, approvals: [apr, ...st.approvals] }));
+    this.pushAudit('change.requested', orgId, summary, reason);
+    this.notify('Sent to Approvals for super admin confirmation', 'warn');
+    return 'queued';
+  }
+
+  private applyChange(kind: ChangeKind, orgId: string, p: Record<string, any>, reason: string): void {
+    switch (kind) {
+      case 'org_status':
+      case 'org_settings':
+        return this.applyOrgSettings(orgId, p, reason);
+      case 'org_access':
+        return this.applyExtendAccess(orgId, p['accessValidUntil'], p['onExpiryAction'], reason);
+      case 'plan_assign':
+        return this.applyAssignPlan(orgId, p['planId'], p['effective'], p['accessValidUntil'], reason);
+      case 'plan_save':
+        return this.applySavePlan(p['plan'] as Plan);
+      case 'user_role':
+        return this.applyUserRole(p['userId'], p['role'], reason);
+      case 'user_status':
+        return this.applyUserActive(p['userId'], p['active'], reason);
+    }
+  }
+
+  isOwnRequest(apr: Pick<ApprovalItem, 'requesterStaffId'>): boolean {
+    return apr.requesterStaffId === this.activeStaffId();
+  }
+
+  /** Super admin gives the final call; an admin can add a first review once. */
+  canDecide(apr: ApprovalItem): boolean {
+    if (apr.status !== 'pending' || !this.can('approvals.decide') || this.isOwnRequest(apr)) return false;
+    if (this.isSuperAdmin()) return true;
+    return this.activeStaff().role === 'admin' && !apr.priorApprovals.some((x) => x.byStaffId === this.activeStaffId());
   }
 
   decideApproval(approvalId: string, decision: 'approved' | 'rejected', note: string): void {
     const apr = this.state().approvals.find((a) => a.id === approvalId);
-    const me = this.activeStaff();
-    if (!apr || apr.status !== 'pending' || !this.guard('approvals.decide')) return;
-    if (this.isOwnRequest(apr)) {
-      this.notify('Four-eyes: you cannot decide a request you raised (under any persona)', 'err');
+    if (!apr || !this.guard('approvals.decide')) return;
+    if (!this.canDecide(apr)) {
+      this.notify('You cannot decide this request', 'err');
       return;
     }
-
-    const delta = apr.kind === 'manual_grant' ? apr.minutes : -apr.minutes;
-    const led: LedgerEntry | null =
-      decision === 'approved'
-        ? {
-            id: 'led_' + Math.random().toString(36).slice(2, 8),
-            orgId: apr.orgId,
-            kind: apr.kind,
-            minutesDelta: delta,
-            amountInr: 0,
-            expiresAt: apr.expiresAt ?? null,
-            actor: `${me.email} (approved ${apr.requesterName})`,
-            reason: apr.reason,
-            timestamp: new Date().toISOString(),
-          }
-        : null;
-    const newLot: CreditLot | null =
-      decision === 'approved' && apr.kind === 'manual_grant'
-        ? {
-            id: 'lot_' + Math.random().toString(36).slice(2, 8),
-            orgId: apr.orgId,
-            source: 'grant',
-            label: apr.reason.slice(0, 32) || 'Approved Grant',
-            minutesTotal: apr.minutes,
-            minutesRemaining: apr.minutes,
-            grantedAt: new Date().toISOString().slice(0, 10),
-            expiresAt: apr.expiresAt ?? null,
-            status: this.lotStatus(apr.minutes, apr.expiresAt ?? null),
-          }
-        : null;
-
+    const me = this.activeStaff();
+    const now = new Date().toISOString();
+    if (!this.isSuperAdmin() && decision === 'approved') {
+      this.state.update((st) => ({
+        ...st,
+        approvals: st.approvals.map((a) =>
+          a.id === approvalId ? { ...a, priorApprovals: [...a.priorApprovals, { byStaffId: me.id, byEmail: me.email, at: now, note }] } : a
+        ),
+      }));
+      this.pushAudit('change.reviewed', apr.orgId, apr.summary, note);
+      this.notify('Reviewed · waiting for super admin confirmation');
+      return;
+    }
+    if (decision === 'approved') this.applyChange(apr.kind, apr.orgId, apr.payload, `${apr.reason} (approved by ${me.email})`);
     this.state.update((st) => ({
       ...st,
       approvals: st.approvals.map((a) =>
-        a.id === approvalId
-          ? { ...a, status: decision, decidedByName: me.name, decidedAt: new Date().toISOString(), decisionNote: note }
-          : a
+        a.id === approvalId ? { ...a, status: decision, decidedByEmail: me.email, decidedAt: now, decisionNote: note } : a
       ),
-      orgs:
-        decision === 'approved'
-          ? st.orgs.map((o) =>
-              o.id === apr.orgId ? { ...o, minutesIncluded: Math.max(0, o.minutesIncluded + delta) } : o
-            )
-          : st.orgs,
-      creditLots: newLot
-        ? [newLot, ...st.creditLots]
-        : decision === 'approved' && apr.kind === 'clawback'
-          ? this.consumeLots(st.creditLots, apr.orgId, apr.minutes)
-          : st.creditLots,
-      ledger: led ? [led, ...st.ledger] : st.ledger,
     }));
-    this.pushAudit(`credits.approval.${decision}`, apr.orgId, `${delta > 0 ? '+' : ''}${delta} min`, note || apr.reason);
+    this.pushAudit(`change.${decision}`, apr.orgId, apr.summary, note || apr.reason);
     this.notify(`Request ${decision}`, decision === 'approved' ? 'ok' : 'warn');
   }
 
-  /** True when the approver (persona or SSO identity) raised the request. */
-  isOwnRequest(apr: { requesterStaffId: string; requesterRealStaffId?: string }): boolean {
-    const mine = new Set([this.activeStaffId(), this.signedInStaffId()]);
-    return mine.has(apr.requesterStaffId) || (!!apr.requesterRealStaffId && mine.has(apr.requesterRealStaffId));
+  // --- Public change entry points ---
+  extendOrgAccess(orgId: string, newDate: string, onExpiryAction: OnExpiryAction, reason: string): void {
+    if (!this.guard('orgs.write')) return;
+    const o = this.state().orgs.find((x) => x.id === orgId);
+    this.submitChange('org_access', orgId, `Set ${orgId} access until ${newDate}`,
+      [{ field: 'Access valid until', from: o?.accessValidUntil || 'Perpetual', to: newDate }, { field: 'On expiry', from: o?.onExpiryAction || '', to: onExpiryAction }],
+      { accessValidUntil: newDate, onExpiryAction }, reason);
+  }
+
+  updateOrgSettings(orgId: string, patch: { domains?: string[]; ssoMode?: Org['ssoMode']; accountOwnerStaffId?: string; status?: OrgStatus }, reason: string): void {
+    if (!this.guard('orgs.write')) return;
+    const o = this.state().orgs.find((x) => x.id === orgId);
+    if (!o) return;
+    const diff: ApprovalItem['diff'] = [];
+    if (patch.status && patch.status !== o.status) diff.push({ field: 'Status', from: o.status, to: patch.status });
+    if (patch.ssoMode && patch.ssoMode !== o.ssoMode) diff.push({ field: 'Login mode', from: o.ssoMode, to: patch.ssoMode });
+    if (patch.accountOwnerStaffId && patch.accountOwnerStaffId !== o.accountOwnerStaffId)
+      diff.push({ field: 'Account owner', from: this.staffEmail(o.accountOwnerStaffId), to: this.staffEmail(patch.accountOwnerStaffId) });
+    if (patch.domains && patch.domains.join(',') !== o.domains.join(',')) diff.push({ field: 'Domains', from: o.domains.join(', '), to: patch.domains.join(', ') });
+    if (!diff.length) {
+      this.notify('Nothing changed');
+      return;
+    }
+    const kind: ChangeKind = patch.status ? 'org_status' : 'org_settings';
+    const summary = patch.status ? `${patch.status === 'active' ? 'Reactivate' : patch.status === 'suspended' ? 'Suspend' : 'Close'} ${orgId}` : `Update settings of ${orgId}`;
+    this.submitChange(kind, orgId, summary, diff, patch, reason);
+  }
+
+  updateUserRole(userId: string, role: CustomerRole, reason: string): void {
+    if (!this.guard('users.write')) return;
+    const u = this.state().users.find((x) => x.id === userId);
+    if (!u || u.role === role) return;
+    this.submitChange('user_role', u.orgId, `Change ${u.email} role to ${this.customerRoleLabel(role)}`,
+      [{ field: 'Role', from: this.customerRoleLabel(u.role), to: this.customerRoleLabel(role) }], { userId, role }, reason);
+  }
+
+  toggleUserActive(userId: string, reason: string): void {
+    if (!this.guard('users.write')) return;
+    const u = this.state().users.find((x) => x.id === userId);
+    if (!u) return;
+    this.submitChange('user_status', u.orgId, `${u.active ? 'Deactivate' : 'Reactivate'} ${u.email}`,
+      [{ field: 'Status', from: u.active ? 'Active' : 'Inactive', to: u.active ? 'Inactive' : 'Active' }], { userId, active: !u.active }, reason);
+  }
+
+  savePlan(plan: Plan, reason = 'Plan catalog update'): void {
+    if (!this.guard('plans.write')) return;
+    const old = this.state().plans.find((p) => p.id === plan.id);
+    const fmt = (p?: Plan) => (p ? `${p.billing === 'subscription' ? `Subscription ${p.termMonths ?? 12}mo` : 'Monthly renewal'} · ${p.includedMinutes}m · ₹${p.priceInr}` : '—');
+    this.submitChange('plan_save', 'global', `${old ? 'Edit' : 'Create'} plan ${plan.id}`, [{ field: plan.name, from: fmt(old), to: fmt(plan) }], { plan }, reason);
+  }
+
+  assignPlanToOrg(orgId: string, planId: string, effective: 'now' | 'next_period', accessValidUntil: string | null, reason: string): void {
+    if (!this.guard('plans.write') && !this.can('orgs.write')) return;
+    const o = this.state().orgs.find((x) => x.id === orgId);
+    this.submitChange('plan_assign', orgId, `Assign ${planId} to ${orgId}`,
+      [{ field: 'Plan', from: o?.planId || '', to: planId }, { field: 'Effective', from: '', to: effective === 'now' ? 'Immediately' : 'Next cycle' }, { field: 'Access valid until', from: o?.accessValidUntil || 'Perpetual', to: accessValidUntil || 'Plan default' }],
+      { planId, effective, accessValidUntil }, reason);
+  }
+
+  /** Starts a timed support session and opens the customer's Echo portal (agents by default). */
+  openCustomerPortal(orgId: string, reason: string, durationMin: 15 | 30 | 60, path = '/agents'): void {
+    const existing = this.activeSession();
+    const sess = existing && existing.orgId === orgId ? existing : this.startSupportSession(orgId, reason, durationMin, true);
+    if (!sess) return;
+    this.pushAudit('customer_portal.opened', orgId, path, reason, true);
+    window.open(`${ECHO_PORTAL_URL}${path}`, '_blank', 'noopener');
   }
 
   /** Deduct minutes from live lots, earliest expiry first. */

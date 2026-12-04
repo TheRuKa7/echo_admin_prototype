@@ -15,7 +15,7 @@ import { PagerComponent } from '../shared/pager.component';
         <h1>Audit Log</h1>
         <p>Immutable log of all staff actions, session launches, credit changes, and PII views.</p>
       </div>
-      <button class="btn btn-primary" [disabled]="!store.can('audit.export')" (click)="exportCsv()">Export CSV</button>
+      @if (store.can('audit.export')) { <button class="btn btn-primary" (click)="exportCsv()">Export CSV</button> }
     </div>
 
     <div class="toolbar">
@@ -30,7 +30,7 @@ import { PagerComponent } from '../shared/pager.component';
     <div class="card">
       <div class="scroll-x">
         <table class="tbl">
-          <thead><tr><th>When</th><th>Actor</th><th>Role</th><th>Organization</th><th>Action</th><th>Target</th><th>Reason</th><th>PII</th></tr></thead>
+          <thead><tr><th>When</th><th>Actor</th><th>Role</th><th>Org ID</th><th>Action</th><th>Target</th><th>Reason</th><th>PII</th></tr></thead>
           <tbody>
             @for (a of paged(); track a.id) {
               <tr>
@@ -39,7 +39,7 @@ import { PagerComponent } from '../shared/pager.component';
                 <td><span class="pill">{{ a.actorRole }}</span></td>
                 <td>
                   @if (a.orgId === 'global') { <span>Global</span> }
-                  @else { <a [routerLink]="['/orgs', a.orgId]">{{ a.orgName }}</a> }
+                  @else { <a class="mono" [routerLink]="['/orgs', a.orgId]">{{ a.orgId }}</a> }
                 </td>
                 <td class="mono">{{ a.action }}</td>
                 <td>{{ a.target }}</td>
@@ -69,7 +69,7 @@ export class AuditComponent {
     return this.store.state().audit.filter((a) => {
       if (this.fOrg() && a.orgId !== this.fOrg()) return false;
       if (this.onlyPii() && !a.piiViewed) return false;
-      if (query && !`${a.actor} ${a.action} ${a.target} ${a.reason} ${a.orgName}`.toLowerCase().includes(query)) return false;
+      if (query && !`${a.actor} ${a.action} ${a.target} ${a.reason} ${a.orgId}`.toLowerCase().includes(query)) return false;
       return true;
     });
   });
@@ -83,7 +83,7 @@ export class AuditComponent {
     this.store.downloadCsv(
       'echo_admin_audit_log.csv',
       ['Timestamp', 'Actor', 'Role', 'Org', 'Action', 'Target', 'Reason', 'PII Viewed'],
-      this.filtered().map((a) => [a.timestamp, a.actor, a.actorRole, a.orgName, a.action, a.target, a.reason, a.piiViewed])
+      this.filtered().map((a) => [a.timestamp, a.actor, a.actorRole, a.orgId, a.action, a.target, a.reason, a.piiViewed])
     );
   }
 }

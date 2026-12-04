@@ -16,6 +16,7 @@ import { RetentionComponent } from './pages/retention.component';
 import { StaffComponent } from './pages/staff.component';
 import { SupportSessionsComponent } from './pages/support-sessions.component';
 import { UsersComponent } from './pages/users.component';
+import { UserDetailComponent } from './pages/user-detail.component';
 
 export const routes: Routes = [
   { path: 'login', component: LoginComponent, title: 'Sign in · Echo Admin' },
@@ -29,6 +30,7 @@ export const routes: Routes = [
       { path: 'orgs', component: OrgsComponent, title: 'Organizations · Echo Admin' },
       { path: 'orgs/:id', component: OrgDetailComponent, title: 'Organization · Echo Admin' },
       { path: 'users', component: UsersComponent, title: 'Users · Echo Admin' },
+      { path: 'users/:id', component: UserDetailComponent, title: 'User · Echo Admin' },
       { path: 'sessions', component: SupportSessionsComponent, title: 'Support sessions · Echo Admin' },
       { path: 'plans', component: PlansComponent, title: 'Plans · Echo Admin' },
       { path: 'billing', component: BillingComponent, title: 'Billing & usage · Echo Admin' },

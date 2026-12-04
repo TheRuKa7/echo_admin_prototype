@@ -11,19 +11,23 @@ import { MockStoreService } from '../data/mock-store.service';
     <div class="page-head">
       <div>
         <h1>Plans</h1>
-        <p>Commercial tiers, default access tenure, credit expiration rules, and overage caps.</p>
+        <p>Subscription (fixed term) or monthly-renewal plans with minutes, tenure and overage rules.</p>
       </div>
-      <button class="btn btn-primary" [disabled]="!store.can('plans.write')" (click)="openEdit()">+ Create plan</button>
+      @if (store.can('plans.write')) { <button class="btn btn-primary" (click)="openEdit()">+ Create plan</button> }
     </div>
 
     <div class="card">
       <div class="scroll-x">
         <table class="tbl">
-          <thead><tr><th>Plan</th><th>Tenure & Expiry</th><th class="r">Minutes</th><th class="r">Price</th><th>Overage</th><th class="r">Orgs</th><th></th></tr></thead>
+          <thead><tr><th>Plan ID</th><th>Billing</th><th>Tenure & Expiry</th><th class="r">Minutes</th><th class="r">Price</th><th>Overage</th><th class="r">Orgs</th><th></th></tr></thead>
           <tbody>
             @for (p of store.state().plans; track p.id) {
               <tr>
-                <td><b>{{ p.name }}</b> <span class="mono muted" style="font-size:11px">{{ p.id }}</span></td>
+                <td><span class="mono">{{ p.id }}</span><div class="muted" style="font-size:11.5px">{{ p.name }}</div></td>
+                <td>
+                  @if (p.billing === 'subscription') { <span class="pill pill-indigo">Subscription · {{ p.termMonths ?? 12 }} mo</span> }
+                  @else { <span class="pill">Renews monthly</span> }
+                </td>
                 <td>
                   <div>{{ p.defaultTenureDays ? p.defaultTenureDays + ' days' : 'Unlimited' }}</div>
                   <div class="muted" style="font-size:11.5px">Credits: {{ expiryRuleLabel(p.creditExpiryRule) }}</div>
@@ -40,7 +44,7 @@ import { MockStoreService } from '../data/mock-store.service';
                   }
                 </td>
                 <td class="r"><b>{{ orgCount(p.id) }}</b></td>
-                <td class="r"><button class="btn btn-sm" [disabled]="!store.can('plans.write')" (click)="openEdit(p)">Edit</button></td>
+                <td class="r">@if (store.can('plans.write')) { <button class="btn btn-sm" (click)="openEdit(p)">Edit</button> }</td>
               </tr>
             }
           </tbody>
@@ -53,7 +57,25 @@ import { MockStoreService } from '../data/mock-store.service';
         <div class="modal" (click)="$event.stopPropagation()">
           <div class="modal-head"><h3>{{ isNew ? 'Create Plan' : 'Edit · ' + ed.name }}</h3><button class="btn btn-sm" (click)="editing.set(null)">×</button></div>
           <div class="modal-body">
+            @if (!store.isSuperAdmin()) {
+              <div class="callout"><span>Saving sends this plan to a super admin for confirmation.</span></div>
+            }
             <div class="field"><label>Name</label><input class="inp" [(ngModel)]="ed.name" /></div>
+            <div class="grid-2" style="gap:10px">
+              <div class="field"><label>Billing</label>
+                <select class="sel" [(ngModel)]="ed.billing">
+                  <option value="monthly">Renews monthly</option>
+                  <option value="subscription">Subscription (fixed term)</option>
+                </select>
+              </div>
+              @if (ed.billing === 'subscription') {
+                <div class="field"><label>Term (months)</label>
+                  <select class="sel" [(ngModel)]="ed.termMonths">
+                    <option [ngValue]="1">1</option><option [ngValue]="3">3</option><option [ngValue]="6">6</option><option [ngValue]="12">12</option><option [ngValue]="24">24</option>
+                  </select>
+                </div>
+              }
+            </div>
             <div class="grid-2" style="gap:10px">
               <div class="field"><label>Currency</label><select class="sel" [(ngModel)]="ed.currency"><option value="INR">INR (₹)</option><option value="USD">USD ($)</option></select></div>
               <div class="field"><label>Default tenure (days, blank = perpetual)</label><input type="number" class="inp" [(ngModel)]="ed.defaultTenureDays" /></div>
@@ -103,7 +125,7 @@ export class PlansComponent {
     this.isNew = !p;
     this.editing.set(
       p ? { ...p } : {
-        id: 'plan_' + Math.random().toString(36).slice(2, 7), name: '', currency: 'INR', period: 'monthly',
+        id: 'plan_' + Math.random().toString(36).slice(2, 7), name: '', currency: 'INR', period: 'monthly', billing: 'monthly', termMonths: 12,
         defaultTenureDays: 30, creditExpiryRule: 'end_of_period', includedMinutes: 2000, priceInr: 40000,
         overagePolicy: 'block', blockSizeMinutes: 1000, blockPriceInr: 18000, blockCapPerPeriod: 2, warnThresholdPct1: 80, warnThresholdPct2: 95,
       }

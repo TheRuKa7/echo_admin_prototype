@@ -1,13 +1,13 @@
 @import './ds-tokens.css';
 
-/* Admin accent overrides: deep indigo (#3730a3 light / #818cf8 dark) */
+/* Echo design system accent (green #047857), same as the Echo customer prototype */
 :root {
-  --admin-accent: #3730a3;
-  --admin-accent-hover: #312e81;
-  --admin-accent-soft: #eef2ff;
-  --admin-accent-border: #c7d2fe;
+  --admin-accent: #047857;
+  --admin-accent-hover: #065f46;
+  --admin-accent-soft: #ecfdf5;
+  --admin-accent-border: #a7f3d0;
   --admin-accent-ink: #ffffff;
-  --ds-focus: #3730a3;
+  --ds-focus: #047857;
   --amber-bg: #fffbeb;
   --amber-border: #fcd34d;
   --amber-ink: #92400e;
@@ -17,18 +17,18 @@
   --green-soft: #f0fdf4;
   --warn: #b45309;
   --warn-soft: #fffbeb;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 html.dark {
   color-scheme: dark;
-  --admin-accent: #818cf8;
-  --admin-accent-hover: #a5b4fc;
-  --admin-accent-soft: rgba(129, 140, 248, 0.14);
-  --admin-accent-border: rgba(129, 140, 248, 0.35);
-  --admin-accent-ink: #0f172a;
-  --ds-focus: #818cf8;
+  --admin-accent: #34d399;
+  --admin-accent-hover: #6ee7b7;
+  --admin-accent-soft: rgba(16, 185, 129, 0.16);
+  --admin-accent-border: rgba(16, 185, 129, 0.4);
+  --admin-accent-ink: #052e1f;
+  --ds-focus: #34d399;
   --amber-bg: rgba(245, 158, 11, 0.16);
   --amber-border: rgba(245, 158, 11, 0.45);
   --amber-ink: #fcd34d;
@@ -154,3 +154,7 @@ table.tbl th.r, table.tbl td.r { text-align: right; font-variant-numeric: tabula
 .callout-warn { border-color: var(--amber-border); background: var(--amber-bg); color: var(--amber-ink); }
 .empty { padding: 34px 20px; text-align: center; color: var(--ds-text-muted); font-size: 13px; }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+
+/* Echo logo mark (same favicon as the customer prototype) */
+.logo-img { width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0; display: block; }
+.icon-btn { gap: 4px; }

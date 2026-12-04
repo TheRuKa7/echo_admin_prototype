@@ -1,4 +1,5 @@
 import { Component, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { MockStoreService } from '../data/mock-store.service';
 import { StaffRole } from '../data/models';
 import { ALL_PERMISSION_META, ROLE_LABELS, ROLE_PERMISSIONS } from '../data/seed';
@@ -6,6 +7,7 @@ import { ALL_PERMISSION_META, ROLE_LABELS, ROLE_PERMISSIONS } from '../data/seed
 @Component({
   selector: 'app-staff',
   standalone: true,
+  imports: [RouterLink],
   template: `
     <div class="page-head">
       <div>
@@ -18,20 +20,15 @@ import { ALL_PERMISSION_META, ROLE_LABELS, ROLE_PERMISSIONS } from '../data/seed
       <div class="card-head"><h3>Staff Accounts ({{ store.state().staff.length }})</h3></div>
       <div class="scroll-x">
         <table class="tbl">
-          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last Login</th><th></th></tr></thead>
+          <thead><tr><th>Staff ID</th><th>Email</th><th>Role</th><th>Status</th><th>Last Login</th></tr></thead>
           <tbody>
             @for (s of store.state().staff; track s.id) {
               <tr>
-                <td><b>{{ s.name }}</b></td>
+                <td><a class="mono" [routerLink]="['/users', s.id]">{{ s.id }}</a></td>
                 <td class="mono">{{ store.maskEmail(s.email) }}</td>
                 <td><span class="pill pill-indigo">{{ roleLabels[s.role] }}</span></td>
                 <td><span class="st"><span class="dot dot-green"></span>{{ s.active ? 'Active' : 'Disabled' }}</span></td>
                 <td class="mono muted">{{ s.lastLogin.slice(5, 16).replace('T', ' ') }}</td>
-                <td class="r">
-                  <button class="btn btn-sm" (click)="store.actAs(s.id)" [disabled]="store.activeStaffId() === s.id">
-                    {{ store.activeStaffId() === s.id ? 'Active' : 'Act as' }}
-                  </button>
-                </td>
               </tr>
             }
           </tbody>
@@ -73,7 +70,7 @@ import { ALL_PERMISSION_META, ROLE_LABELS, ROLE_PERMISSIONS } from '../data/seed
 export class StaffComponent {
   readonly store = inject(MockStoreService);
   readonly roleLabels = ROLE_LABELS;
-  readonly roleKeys: StaffRole[] = ['super_admin', 'support', 'billing_ops', 'solutions_engineer', 'read_only'];
+  readonly roleKeys: StaffRole[] = ['super_admin', 'admin', 'account_manager', 'developer'];
   readonly permMeta = ALL_PERMISSION_META;
 
   hasPerm(role: StaffRole, perm: typeof ALL_PERMISSION_META[number]['key']): boolean {

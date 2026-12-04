@@ -48,11 +48,13 @@ import { MockStoreService } from '../data/mock-store.service';
         <div class="kpi-val" [style.color]="expiringOrgsCount() ? 'var(--warn)' : ''">{{ expiringOrgsCount() }}</div>
         <div class="kpi-sub"><a routerLink="/orgs">Review tenures →</a></div>
       </div>
+      @if (store.routeEnabled('/approvals')) {
       <div class="kpi">
-        <div class="kpi-label">Approvals queued</div>
+        <div class="kpi-label">Waiting on you</div>
         <div class="kpi-val">{{ store.pendingApprovalsCount() }}</div>
         <div class="kpi-sub"><a routerLink="/approvals">Review queue →</a></div>
       </div>
+      }
     </div>
 
     <div class="grid-2">
@@ -67,7 +69,7 @@ import { MockStoreService } from '../data/mock-store.service';
               <div style="min-width:0">
                 <div style="display:flex; align-items:center; gap:7px">
                   <span class="dot" [class.dot-red]="al.sev === 'high'" [class.dot-amber]="al.sev === 'med'"></span>
-                  <b>{{ al.orgName }}</b>
+                  <b class="mono">{{ al.orgId }}</b>
                   <span class="pill" style="font-size:10.5px">{{ al.kind }}</span>
                 </div>
                 <div class="muted trunc" style="font-size:12px; margin-top:2px">{{ al.detail }}</div>
@@ -87,13 +89,13 @@ import { MockStoreService } from '../data/mock-store.service';
         </div>
         <div class="scroll-x">
           <table class="tbl">
-            <thead><tr><th>Time</th><th>Actor</th><th>Org</th><th>Action</th></tr></thead>
+            <thead><tr><th>Time</th><th>Actor</th><th>Org ID</th><th>Action</th></tr></thead>
             <tbody>
               @for (a of store.state().audit.slice(0, 6); track a.id) {
                 <tr>
                   <td class="mono muted">{{ a.timestamp.slice(5, 16).replace('T', ' ') }}</td>
                   <td class="trunc" style="max-width:130px">{{ store.maskEmail(a.actor) }}</td>
-                  <td><a [routerLink]="a.orgId === 'global' ? '/audit' : ['/orgs', a.orgId]">{{ a.orgName }}</a></td>
+                  <td><a class="mono" [routerLink]="a.orgId === 'global' ? '/audit' : ['/orgs', a.orgId]">{{ a.orgId }}</a></td>
                   <td><span class="mono" style="word-break: break-word">{{ a.action }}</span></td>
                 </tr>
               }

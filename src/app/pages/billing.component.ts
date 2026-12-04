@@ -18,7 +18,7 @@ import { PagerComponent } from '../shared/pager.component';
         <select class="sel" style="width:auto" [ngModel]="month()" (ngModelChange)="month.set($event); page.set(0)">
           @for (m of months; track m) { <option [value]="m">{{ m }}</option> }
         </select>
-        <button class="btn btn-primary" [disabled]="!store.can('billing.export')" (click)="exportCsv()">Export CSV</button>
+        @if (store.can('billing.export')) { <button class="btn btn-primary" (click)="exportCsv()">Export CSV</button> }
       </div>
     </div>
 
@@ -40,7 +40,7 @@ import { PagerComponent } from '../shared/pager.component';
           <tbody>
             @for (r of paged(); track r.orgId) {
               <tr>
-                <td><a [routerLink]="['/orgs', r.orgId]"><b>{{ store.orgName(r.orgId) }}</b></a></td>
+                <td><a class="mono" [routerLink]="['/orgs', r.orgId]">{{ r.orgId }}</a></td>
                 <td class="r">{{ store.fmtNum(r.paidMinutes) }}</td>
                 <td class="r">{{ store.fmtInr(r.revenueInr) }}</td>
                 <td class="r">{{ store.fmtInr(rowCost(r)) }}</td>

@@ -1,12 +1,12 @@
 import { Component, HostListener, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { CustomerRole, OnExpiryAction, Org, RetentionPolicy } from '../data/models';
+import { OnExpiryAction, Org, RetentionPolicy } from '../data/models';
 import { MockStoreService } from '../data/mock-store.service';
 import { addDaysIso } from '../data/seed';
 import { PagerComponent } from '../shared/pager.component';
 
-type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agents' | 'sessions' | 'settings';
+type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agents' | 'sessions';
 
 @Component({
   selector: 'app-org-detail',
@@ -18,21 +18,16 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         <div>
           <div style="font-size:12px; margin-bottom:3px"><a routerLink="/orgs">← Organizations</a></div>
           <div style="display:flex; align-items:center; gap:9px; flex-wrap:wrap">
-            <h1>{{ o.name }}</h1>
+            <h1 class="mono">{{ o.id }}</h1>
             <span class="st"><span class="dot" [class.dot-green]="o.status === 'active'" [class.dot-amber]="o.status === 'trial'" [class.dot-red]="o.status === 'suspended' || o.status === 'closed'"></span>{{ o.status }}</span>
             <span class="pill" [class.pill-indigo]="o.type === 'internal'">{{ o.type }}</span>
-            <span class="mono muted">{{ o.id }}</span>
+            <span class="pill">{{ store.orgTier(o) }}</span>
           </div>
-          <p>{{ o.domains.join(', ') }} · {{ o.ssoMode }} · Owner: {{ store.staffName(o.accountOwnerStaffId) }}</p>
+          <p>{{ o.name }} · {{ o.domains.join(', ') }}</p>
         </div>
         <div class="head-actions">
-          @if (store.routeEnabled('/sessions')) {
-          <button
-            class="btn btn-primary"
-            [disabled]="!store.can('sessions.start')"
-            [title]="store.can('sessions.start') ? 'Start timed support session' : store.whyDenied('sessions.start')"
-            (click)="openSessionModal()"
-          >Start support session</button>
+          @if (store.can('sessions.start') && o.status !== 'closed') {
+            <button class="btn btn-primary" title="Opens this org's Echo portal in a timed, audited support session" (click)="openSessionModal()">Log in to customer portal ↗</button>
           }
         </div>
       </div>
@@ -68,8 +63,57 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           </div>
         </div>
 
+        <div class="card card-pad" style="margin-bottom:14px; display:grid; gap:12px">
+          <div style="display:flex; justify-content:space-between; align-items:center">
+            <h3 style="margin:0; font-size:14px">Org settings</h3>
+            @if (store.can('orgs.write') && !editing()) {
+              <button class="btn btn-sm icon-btn" title="Edit settings" aria-label="Edit settings" (click)="startEdit(o)">✎ Edit</button>
+            }
+          </div>
+          @if (!editing()) {
+            <div class="kv"><span>Login mode</span><b>{{ o.ssoMode }}</b></div>
+            <div class="kv"><span>Account owner</span><span class="mono">{{ store.staffEmail(o.accountOwnerStaffId) }}</span></div>
+            <div class="kv"><span>Domains</span><span class="mono">{{ o.domains.join(', ') }}</span></div>
+            <div class="kv"><span>Status</span><span>{{ o.status }}</span></div>
+          } @else {
+            <div class="grid-2" style="gap:10px">
+              <div class="field"><label>Login mode</label>
+                <select class="sel" [(ngModel)]="editSso">
+                  <option value="Google Workspace">Google Workspace</option>
+                  <option value="Microsoft Entra">Microsoft Entra</option>
+                  <option value="Email + OTP">Email + OTP</option>
+                </select>
+              </div>
+              <div class="field"><label>Account owner</label>
+                <select class="sel" [(ngModel)]="editOwner">
+                  @for (s of store.state().staff; track s.id) { <option [value]="s.id">{{ s.email }}</option> }
+                </select>
+              </div>
+            </div>
+            <div class="field"><label>Domains (comma separated)</label><input class="inp" [(ngModel)]="editDomains" /></div>
+            <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="editReason" placeholder="Why this change" /></div>
+            @if (!store.isSuperAdmin()) { <div class="callout"><span>Saving sends this change to a super admin for confirmation.</span></div> }
+            <div style="display:flex; gap:8px; justify-content:flex-end">
+              <button class="btn" (click)="editing.set(false)">Cancel</button>
+              <button class="btn btn-primary" [disabled]="!editReason.trim()" (click)="saveOrgSettings(o)">Save</button>
+            </div>
+          }
+          @if (store.can('orgs.write')) {
+            <div style="display:flex; gap:8px; flex-wrap:wrap; padding-top:10px; border-top:1px solid var(--ds-border)">
+              @if (o.status === 'suspended' || o.status === 'closed') {
+                <button class="btn" (click)="openLifecycleConfirm('active')">Reactivate</button>
+              } @else {
+                <button class="btn btn-danger" (click)="openLifecycleConfirm('suspended')">Suspend org</button>
+              }
+              @if (o.status !== 'closed') {
+                <button class="btn btn-danger" (click)="openLifecycleConfirm('closed')">Close org</button>
+              }
+            </div>
+          }
+        </div>
+
         <div class="card">
-          <div class="card-head"><h3>Recent audit</h3></div>
+          <div class="card-head"><h3>Recent activity</h3></div>
           <div class="scroll-x">
             <table class="tbl">
               <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Reason</th></tr></thead>
@@ -95,8 +139,10 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
       @if (tab() === 'users') {
         @if (activeOwnersCount() <= 1 && o.type !== 'internal') {
           <div class="callout callout-warn" style="margin-bottom:12px">
-            <span>Only <b>{{ activeOwnersCount() }}</b> active Org Owner — staff can rescue via <b>Unlock last admin</b>.</span>
-            <button class="btn btn-sm" [disabled]="!store.can('users.write') || activeOwnersCount() > 0" [title]="activeOwnersCount() > 0 ? 'Org still has an active owner' : 'Restore owner access'" (click)="openUnlockAdmin()">Unlock last admin</button>
+            <span>Only <b>{{ activeOwnersCount() }}</b> active Org Admin.</span>
+            @if (store.can('users.write') && activeOwnersCount() === 0) {
+              <button class="btn btn-sm" (click)="openUnlockAdmin()">Unlock last admin</button>
+            }
           </div>
         }
         <div class="toolbar">
@@ -105,27 +151,22 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         <div class="card">
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>Member</th><th>Role</th><th>Scope</th><th>PII</th><th>Status</th><th class="r">Actions</th></tr></thead>
+              <thead><tr><th>User ID</th><th>Email</th><th>Role</th><th>Scope</th><th>Status</th><th class="r"></th></tr></thead>
               <tbody>
                 @for (u of filteredOrgUsers(); track u.id) {
                   <tr>
-                    <td>
-                      <b>{{ u.name }}</b>
-                      <div class="mono muted">{{ store.maskEmail(u.email) }}</div>
-                    </td>
-                    <td>
-                      <select class="sel" style="width:auto; padding:4px 8px; font-size:12px" [ngModel]="u.role" [disabled]="!store.can('users.write')" (ngModelChange)="changeUserRole(u.id, $event)">
-                        @for (r of customerRoles; track r) { <option [value]="r">{{ r }}</option> }
-                      </select>
-                    </td>
+                    <td><a class="mono" [routerLink]="['/users', u.id]">{{ u.id }}</a></td>
+                    <td class="mono">{{ store.maskEmail(u.email) }}</td>
+                    <td>{{ store.customerRoleLabel(u.role) }}</td>
                     <td class="sec">{{ u.scope }}</td>
-                    <td>{{ u.viewPii ? 'Visible' : 'Masked' }}</td>
                     <td>
                       <span class="st"><span class="dot" [class.dot-green]="u.active" [class.dot-red]="!u.active"></span>{{ u.active ? 'Active' : 'Inactive' }}</span>
                       @if (u.invitePending) { <span class="pill pill-amber" style="margin-left:5px">Pending</span> }
                     </td>
                     <td class="r">
-                      <button class="btn btn-sm" [disabled]="!store.can('users.write')" (click)="toggleMenu($event, u.id)">Actions ▾</button>
+                      @if (store.can('users.write')) {
+                        <button class="btn btn-sm" (click)="toggleMenu($event, u.id)">Actions ▾</button>
+                      }
                       @if (userMenuId() === u.id) {
                         <div class="menu-pop" [style.top.px]="menuY" [style.left.px]="menuX" (click)="$event.stopPropagation()">
                           <button class="menu-item" (click)="userMenuId.set(null); forceReinvite(u.id)">Force re-invite</button>
@@ -172,12 +213,12 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           </div>
         </div>
 
-        <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap">
-          <button class="btn btn-primary" [disabled]="!store.can('plans.write')" (click)="openAssignPlan(o)">Assign / Change plan</button>
-          <button class="btn" [disabled]="!store.can('orgs.write')" (click)="openExtendAccess(o)">Extend access</button>
-          <button class="btn" [disabled]="!store.can('credits.write')" (click)="openCreditModal('manual_grant')">+ Grant minutes</button>
-          <button class="btn btn-danger" [disabled]="!store.can('credits.write')" (click)="openCreditModal('clawback')">Claw back</button>
-        </div>
+        @if (store.can('orgs.write')) {
+          <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap">
+            <button class="btn btn-primary" (click)="openAssignPlan(o)">Assign / change plan</button>
+            <button class="btn" (click)="openExtendAccess(o)">Extend access</button>
+          </div>
+        }
 
         <!-- Credit Lots (FIFO Expiring Pools) -->
         <div class="card" style="margin-bottom:14px">
@@ -219,7 +260,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         <div class="card">
           <div class="card-head">
             <h3>Credits Ledger</h3>
-            <span class="muted" style="font-size:12px">&gt;1,000 min grants &amp; clawbacks require Approval</span>
+            <span class="muted" style="font-size:12px">Manual credit grants are handled offline for now</span>
           </div>
           <div class="scroll-x">
             <table class="tbl">
@@ -252,7 +293,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
               <h3 style="margin:0; font-size:14px">Usage, Revenue & Cost</h3>
               <div class="muted" style="font-size:12px">Overage blocks used: <b>{{ o.overageBlocksUsed }}</b></div>
             </div>
-            <button class="btn btn-sm" [disabled]="!store.can('billing.export')" (click)="exportOrgBillingCsv(o)">Export CSV</button>
+            @if (store.can('billing.export')) { <button class="btn btn-sm" (click)="exportOrgBillingCsv(o)">Export CSV</button> }
           </div>
           <div class="chart-bars">
             @for (m of orgMonthly(); track m.month) {
@@ -320,37 +361,44 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           @if (purgePreview() !== null) {
             <div class="callout callout-warn">
               <span>Dry-run: <b>{{ purgePreview() }}</b> expired artifacts ready for deletion.</span>
-              <button class="btn btn-sm btn-danger" [disabled]="!store.can('retention.write')" (click)="runPurge(o.id)">Schedule purge</button>
+              @if (store.can('retention.write')) { <button class="btn btn-sm btn-danger" (click)="runPurge(o.id)">Schedule purge</button> }
             </div>
           }
           <div style="display:flex; gap:8px; justify-content:flex-end">
             <button class="btn" (click)="purgePreview.set(store.previewPurge(o.id).total)">Preview purge</button>
-            <button class="btn btn-primary" [disabled]="!store.can('retention.write')" (click)="saveRetention()">Save policy</button>
+            @if (store.can('retention.write')) { <button class="btn btn-primary" (click)="saveRetention()">Save policy</button> }
           </div>
         </div>
       }
 
       <!-- TAB 6: AGENTS -->
       @if (tab() === 'agents') {
-        <div class="callout" style="margin-bottom:12px">
-          <span>Build or debug customer agents through an audited Support Session (billing exempt).</span>
-          <button class="btn btn-sm btn-primary" [disabled]="!store.can('sessions.start')" (click)="openSessionModal()">Start support session</button>
-        </div>
+        @if (store.can('sessions.start')) {
+          <div class="callout" style="margin-bottom:12px">
+            <span>Edit agents in the customer's Echo portal through a timed, audited support session.</span>
+            <button class="btn btn-sm btn-primary" (click)="openSessionModal()">Log in to customer portal ↗</button>
+          </div>
+        }
         <div class="card">
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>Agent</th><th>Template</th><th>Engine</th><th>Status</th><th>Updated</th></tr></thead>
+              <thead><tr><th>Agent ID</th><th>Name</th><th>Engine</th><th>Status</th><th>Updated</th><th class="r"></th></tr></thead>
               <tbody>
                 @for (ag of orgAgents(); track ag.id) {
                   <tr>
+                    <td class="mono">{{ ag.id }}</td>
                     <td><b>{{ ag.name }}</b> @if (ag.createdByStaff) { <span class="pill pill-indigo">Staff</span> }</td>
-                    <td>{{ ag.template }}</td>
                     <td class="sec">{{ ag.engine }}</td>
                     <td><span class="st"><span class="dot" [class.dot-green]="ag.status === 'published'"></span>{{ ag.status }}</span></td>
                     <td class="mono muted">{{ ag.updatedAt }}</td>
+                    <td class="r">
+                      @if (store.can('agents.build')) {
+                        <button class="btn btn-sm" (click)="editAgent()">Edit in Echo ↗</button>
+                      }
+                    </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="5"><div class="empty">No agents yet.</div></td></tr>
+                  <tr><td colspan="6"><div class="empty">No agents yet.</div></td></tr>
                 }
               </tbody>
             </table>
@@ -378,38 +426,6 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
                 }
               </tbody>
             </table>
-          </div>
-        </div>
-      }
-
-      <!-- TAB 8: SETTINGS -->
-      @if (tab() === 'settings') {
-        <div class="card card-pad" style="display:grid; gap:14px; max-width:640px">
-          <div class="field"><label>Verified domains</label><input class="inp" [(ngModel)]="editDomains" [disabled]="!store.can('orgs.write')" /></div>
-          <div class="grid-2">
-            <div class="field"><label>SSO mode</label>
-              <select class="sel" [(ngModel)]="editSso" [disabled]="!store.can('orgs.write')">
-                <option value="Google Workspace">Google Workspace</option>
-                <option value="Microsoft Entra">Microsoft Entra</option>
-                <option value="Email + OTP">Email + OTP</option>
-              </select>
-            </div>
-            <div class="field"><label>Account owner</label>
-              <select class="sel" [(ngModel)]="editOwner" [disabled]="!store.can('orgs.write')">
-                @for (s of store.state().staff; track s.id) { <option [value]="s.id">{{ s.name }}</option> }
-              </select>
-            </div>
-          </div>
-          <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; padding-top:8px; border-top:1px solid var(--ds-border)">
-            <div style="display:flex; gap:8px">
-              @if (o.status !== 'suspended') {
-                <button class="btn btn-danger" [disabled]="!store.can('orgs.write')" (click)="openLifecycleConfirm('suspended')">Suspend org</button>
-              } @else {
-                <button class="btn" [disabled]="!store.can('orgs.write')" (click)="openLifecycleConfirm('active')">Reactivate</button>
-              }
-              <button class="btn btn-danger" [disabled]="!store.can('orgs.write')" (click)="openLifecycleConfirm('closed')">Close org</button>
-            </div>
-            <button class="btn btn-primary" [disabled]="!store.can('orgs.write')" (click)="saveOrgSettings(o)">Save settings</button>
           </div>
         </div>
       }
@@ -467,30 +483,6 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         </div>
       }
 
-      @if (modal() === 'credits') {
-        <div class="modal-backdrop" (click)="modal.set(null)">
-          <div class="modal" (click)="$event.stopPropagation()">
-            <div class="modal-head"><h3>{{ mCreditKind === 'manual_grant' ? 'Grant Minutes' : 'Claw Back' }} · {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
-            <div class="modal-body">
-              @if (mCreditKind === 'clawback' || mMinutes > 1000) {
-                <div class="callout callout-warn"><span>Requires second-person Approval before hitting ledger.</span></div>
-              }
-              <div class="grid-2" style="gap:10px">
-                <div class="field"><label>Minutes</label><input type="number" class="inp" [(ngModel)]="mMinutes" min="1" /></div>
-                @if (mCreditKind === 'manual_grant') {
-                  <div class="field"><label>Credits expire on (optional)</label><input type="date" class="inp" [(ngModel)]="mCreditExpires" /></div>
-                }
-              </div>
-              <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. Surge testing extension" /></div>
-            </div>
-            <div class="modal-foot">
-              <button class="btn" (click)="modal.set(null)">Cancel</button>
-              <button class="btn btn-primary" [disabled]="mMinutes <= 0 || !mReason.trim()" (click)="submitCredit(o.id)">Confirm</button>
-            </div>
-          </div>
-        </div>
-      }
-
       @if (modal() === 'unlock') {
         <div class="modal-backdrop" (click)="modal.set(null)">
           <div class="modal" (click)="$event.stopPropagation()">
@@ -510,8 +502,9 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
       @if (modal() === 'session') {
         <div class="modal-backdrop" (click)="modal.set(null)">
           <div class="modal" (click)="$event.stopPropagation()">
-            <div class="modal-head"><h3>Start Support Session · {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
+            <div class="modal-head"><h3>Log in to customer portal · {{ o.id }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
             <div class="modal-body">
+              <p class="sec" style="margin:0">Opens Echo for this org in a new tab. Access is timed, audited and test calls are not billed.</p>
               <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. Tune multi-row prompt" /></div>
               <div class="field"><label>Expiry</label>
                 <select class="sel" [(ngModel)]="mDuration"><option [value]="15">15 min</option><option [value]="30">30 min</option><option [value]="60">60 min</option></select>
@@ -520,7 +513,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             </div>
             <div class="modal-foot">
               <button class="btn" (click)="modal.set(null)">Cancel</button>
-              <button class="btn btn-primary" [disabled]="!mReason.trim()" (click)="submitSession(o.id)">Start session</button>
+              <button class="btn btn-primary" [disabled]="!mReason.trim()" (click)="submitSession(o.id)">Open portal ↗</button>
             </div>
           </div>
         </div>
@@ -529,14 +522,14 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
       @if (modal() === 'lifecycle') {
         <div class="modal-backdrop" (click)="modal.set(null)">
           <div class="modal" (click)="$event.stopPropagation()">
-            <div class="modal-head"><h3>Confirm {{ mTargetStatus }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
+            <div class="modal-head"><h3>{{ lifecycleLabel() }} {{ o.id }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
             <div class="modal-body">
-              <div class="field"><label>Type <b>{{ o.name }}</b></label><input class="inp" [(ngModel)]="mConfirmName" /></div>
+              @if (!store.isSuperAdmin()) { <div class="callout"><span>This goes to a super admin for final confirmation.</span></div> }
               <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" /></div>
             </div>
             <div class="modal-foot">
               <button class="btn" (click)="modal.set(null)">Cancel</button>
-              <button class="btn btn-danger" [disabled]="mConfirmName !== o.name || !mReason.trim()" (click)="submitLifecycle(o.id)">Confirm</button>
+              <button class="btn" [class.btn-danger]="mTargetStatus !== 'active'" [class.btn-primary]="mTargetStatus === 'active'" [disabled]="!mReason.trim()" (click)="submitLifecycle(o.id)">{{ store.isSuperAdmin() ? lifecycleLabel() : 'Send for approval' }}</button>
             </div>
           </div>
         </div>
@@ -550,6 +543,8 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
     .bar-col { flex: 1; display: grid; gap: 4px; justify-items: center; }
     .bar-pair { display: flex; align-items: flex-end; gap: 4px; height: 84px; width: 100%; justify-content: center; }
     .b-rev { width: 14px; background: var(--admin-accent); border-radius: 3px 3px 0 0; min-height: 3px; }
+  .kv { display: grid; grid-template-columns: 130px 1fr; gap: 10px; font-size: 13px; }
+    .kv > span:first-child { color: var(--ds-text-muted); }
     .b-cost { width: 14px; background: var(--warn); border-radius: 3px 3px 0 0; min-height: 3px; }
   `],
 })
@@ -558,7 +553,6 @@ export class OrgDetailComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
-  readonly customerRoles: CustomerRole[] = ['org_owner', 'ops_admin', 'agent_designer', 'campaign_manager', 'followup_specialist', 'billing_admin', 'viewer'];
   readonly retentionFields = [
     { key: 'recordingsDays', label: 'Audio recordings' },
     { key: 'transcriptsDays', label: 'Transcripts' },
@@ -569,20 +563,21 @@ export class OrgDetailComponent {
 
   readonly tabs: { key: OrgTab; label: string }[] = [
     { key: 'overview', label: 'Overview' },
-    { key: 'users', label: 'Access' },
+    { key: 'users', label: 'Users' },
     { key: 'credits', label: 'Plan & credits' },
     { key: 'billing', label: 'Billing' },
     { key: 'retention', label: 'Retention' },
     { key: 'agents', label: 'Agents' },
     { key: 'sessions', label: 'Activity' },
-    { key: 'settings', label: 'Settings' },
   ];
 
   readonly visibleTabs = computed(() => this.tabs.filter((t) => this.store.orgTabEnabled(t.key)));
 
   orgId = signal('');
   tab = signal<OrgTab>('overview');
-  modal = signal<'assignPlan' | 'extendAccess' | 'credits' | 'unlock' | 'session' | 'lifecycle' | null>(null);
+  modal = signal<'assignPlan' | 'extendAccess' | 'unlock' | 'session' | 'lifecycle' | null>(null);
+  editing = signal(false);
+  editReason = '';
   purgePreview = signal<number | null>(null);
   retDraft = signal<RetentionPolicy | null>(null);
   userQ = signal('');
@@ -598,15 +593,11 @@ export class OrgDetailComponent {
   mEffective: 'now' | 'next_period' = 'now';
   mValidUntil = addDaysIso(30);
   mOnExpiry: OnExpiryAction = 'block_dial';
-  mCreditKind: 'manual_grant' | 'clawback' = 'manual_grant';
-  mMinutes = 500;
-  mCreditExpires = addDaysIso(30);
   mReason = '';
   mUnlockEmail = '';
   mDuration: 15 | 30 | 60 = 30;
   mNotify = true;
   mTargetStatus: 'suspended' | 'active' | 'closed' = 'suspended';
-  mConfirmName = '';
 
   readonly org = computed(() => this.store.state().orgs.find((o) => o.id === this.orgId()) || null);
   readonly orgUsers = computed(() => this.store.state().users.filter((u) => u.orgId === this.orgId()));
@@ -614,7 +605,7 @@ export class OrgDetailComponent {
     const q = this.userQ().trim().toLowerCase();
     return this.orgUsers().filter((u) => !q || `${u.name} ${u.email} ${u.role}`.toLowerCase().includes(q));
   });
-  readonly activeOwnersCount = computed(() => this.orgUsers().filter((u) => u.active && u.role === 'org_owner').length);
+  readonly activeOwnersCount = computed(() => this.orgUsers().filter((u) => u.active && u.role === 'org_admin').length);
   readonly orgCreditLots = computed(() => this.store.orgCreditLots(this.orgId()));
   readonly orgLedger = computed(() => this.store.state().ledger.filter((l) => l.orgId === this.orgId()));
   readonly pagedLedger = computed(() => {
@@ -670,13 +661,12 @@ export class OrgDetailComponent {
     return a === 'auto_renew' ? 'Auto-renew cycle' : a === 'suspend_workspace' ? 'Suspend workspace' : 'Block new dials';
   }
 
-  changeUserRole(userId: string, role: CustomerRole): void { this.store.updateUserRole(userId, role, 'Role changed in Org Access'); }
   forceReinvite(userId: string): void { this.store.forceReinvite(userId); }
   resetMfa(userId: string): void { this.store.resetUserMfa(userId, 'MFA reset via support'); }
   toggleUser(userId: string): void { this.store.toggleUserActive(userId, 'Toggled active state'); }
 
   openUnlockAdmin(): void {
-    const owner = this.orgUsers().find((u) => u.role === 'org_owner') || this.orgUsers()[0];
+    const owner = this.orgUsers().find((u) => u.role === 'org_admin') || this.orgUsers()[0];
     this.mUnlockEmail = owner?.email || '';
     this.mReason = '';
     this.modal.set('unlock');
@@ -706,18 +696,6 @@ export class OrgDetailComponent {
   }
   submitExtendAccess(orgId: string): void {
     this.store.extendOrgAccess(orgId, this.mValidUntil, this.mOnExpiry, this.mReason);
-    this.modal.set(null);
-  }
-
-  openCreditModal(kind: 'manual_grant' | 'clawback'): void {
-    this.mCreditKind = kind;
-    this.mMinutes = kind === 'manual_grant' ? 500 : 200;
-    this.mCreditExpires = addDaysIso(30);
-    this.mReason = '';
-    this.modal.set('credits');
-  }
-  submitCredit(orgId: string): void {
-    this.store.requestCreditAdjustment(orgId, this.mCreditKind, this.mMinutes, this.mCreditKind === 'manual_grant' ? (this.mCreditExpires || null) : null, this.mReason);
     this.modal.set(null);
   }
 
@@ -762,14 +740,31 @@ export class OrgDetailComponent {
     this.modal.set('session');
   }
   submitSession(orgId: string): void {
-    this.store.startSupportSession(orgId, this.mReason, this.mDuration, this.mNotify);
+    this.store.openCustomerPortal(orgId, this.mReason, this.mDuration);
     this.modal.set(null);
-    this.router.navigateByUrl('/sessions');
+  }
+
+  /** Reuses the active session for this org, otherwise asks for a reason first. */
+  editAgent(): void {
+    const s = this.store.activeSession();
+    if (s && s.orgId === this.orgId()) this.store.openCustomerPortal(this.orgId(), s.reason, s.durationMin);
+    else this.openSessionModal();
+  }
+
+  startEdit(o: Org): void {
+    this.editDomains = o.domains.join(', ');
+    this.editSso = o.ssoMode;
+    this.editOwner = o.accountOwnerStaffId;
+    this.editReason = '';
+    this.editing.set(true);
+  }
+
+  lifecycleLabel(): string {
+    return this.mTargetStatus === 'active' ? 'Reactivate' : this.mTargetStatus === 'suspended' ? 'Suspend' : 'Close';
   }
 
   openLifecycleConfirm(status: 'suspended' | 'active' | 'closed'): void {
     this.mTargetStatus = status;
-    this.mConfirmName = '';
     this.mReason = '';
     this.modal.set('lifecycle');
   }
@@ -781,7 +776,8 @@ export class OrgDetailComponent {
     this.store.updateOrgSettings(
       o.id,
       { domains: this.editDomains.split(',').map((s) => s.trim()).filter(Boolean), ssoMode: this.editSso, accountOwnerStaffId: this.editOwner },
-      'Updated workspace config'
+      this.editReason
     );
+    this.editing.set(false);
   }
 }

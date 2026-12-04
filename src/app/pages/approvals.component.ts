@@ -1,8 +1,18 @@
-import { Component, HostListener, inject, signal } from '@angular/core';
+import { Component, HostListener, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ApprovalItem } from '../data/models';
 import { MockStoreService } from '../data/mock-store.service';
+
+const KIND_LABELS: Record<ApprovalItem['kind'], string> = {
+  org_status: 'Org status',
+  org_settings: 'Org settings',
+  org_access: 'Access tenure',
+  plan_assign: 'Plan assignment',
+  plan_save: 'Plan catalog',
+  user_role: 'User role',
+  user_status: 'User status',
+};
 
 @Component({
   selector: 'app-approvals',
@@ -12,88 +22,137 @@ import { MockStoreService } from '../data/mock-store.service';
     <div class="page-head">
       <div>
         <h1>Approvals</h1>
-        <p>Four-eyes review for grants &gt; 1,000 min and all clawbacks (requester cannot self-approve).</p>
+        <p>Changes raised by admins, account managers and developers. A super admin gives the final confirmation; an admin can add a first review.</p>
       </div>
     </div>
 
     <div class="card">
       <div class="scroll-x">
         <table class="tbl">
-          <thead><tr><th>Organization</th><th>Adjustment</th><th>Expires</th><th>Reason</th><th>Requester</th><th>Status</th><th class="r">Decision</th></tr></thead>
+          <thead><tr><th>Request</th><th>Type</th><th>Org ID</th><th>Raised by</th><th>Raised</th><th>Status</th><th class="r"></th></tr></thead>
           <tbody>
-            @for (a of store.state().approvals; track a.id) {
+            @for (a of list(); track a.id) {
               <tr>
-                <td><a [routerLink]="['/orgs', a.orgId]"><b>{{ store.orgName(a.orgId) }}</b></a></td>
                 <td>
-                  <span class="pill" [class.pill-green]="a.kind === 'manual_grant'" [class.pill-red]="a.kind === 'clawback'">
-                    {{ a.kind === 'manual_grant' ? '+' : '-' }}{{ store.fmtNum(a.minutes) }}m
-                  </span>
+                  <b>{{ a.summary }}</b>
+                  @if (a.priorApprovals.length) { <div class="muted" style="font-size:11.5px">Reviewed by {{ a.priorApprovals[0].byEmail }}</div> }
                 </td>
-                <td class="mono muted">{{ a.expiresAt || '—' }}</td>
-                <td class="sec">{{ a.reason }}</td>
-                <td>{{ a.requesterName }}</td>
+                <td><span class="pill">{{ kindLabels[a.kind] }}</span></td>
+                <td>@if (a.orgId === 'global') { <span class="muted">—</span> } @else { <a class="mono" [routerLink]="['/orgs', a.orgId]">{{ a.orgId }}</a> }</td>
+                <td class="mono">{{ a.requesterEmail }}</td>
+                <td class="mono muted">{{ a.requestedAt.slice(5, 16).replace('T', ' ') }}</td>
                 <td>
                   <span class="st">
                     <span class="dot" [class.dot-amber]="a.status === 'pending'" [class.dot-green]="a.status === 'approved'" [class.dot-red]="a.status === 'rejected'"></span>
-                    {{ a.status }}
+                    {{ a.status === 'pending' && a.priorApprovals.length ? 'awaiting super admin' : a.status }}
                   </span>
-                  @if (a.decidedByName) { <div class="muted" style="font-size:11px">by {{ a.decidedByName }}</div> }
                 </td>
                 <td class="r">
-                  @if (a.status === 'pending') {
-                    <button class="btn btn-sm btn-primary" [disabled]="!canDecide(a)" [title]="decideTip(a)" (click)="openDecide(a, 'approved')">Approve</button>
-                    <button class="btn btn-sm btn-danger" style="margin-left:4px" [disabled]="!canDecide(a)" [title]="decideTip(a)" (click)="openDecide(a, 'rejected')">Reject</button>
+                  @if (store.canDecide(a)) {
+                    <button class="btn btn-sm btn-primary" (click)="open(a, 'approved')">Approve</button>
+                    <button class="btn btn-sm btn-danger" style="margin-left:4px" (click)="open(a, 'rejected')">Reject</button>
                   } @else {
-                    <span class="muted" style="font-size:12px">{{ a.decisionNote || 'Done' }}</span>
+                    <button class="btn btn-sm" (click)="open(a, null)">View</button>
                   }
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="7"><div class="empty">No approvals queued.</div></td></tr>
+              <tr><td colspan="7"><div class="empty">No change requests.</div></td></tr>
             }
           </tbody>
         </table>
       </div>
     </div>
 
-    @if (deciding(); as d) {
-      <div class="modal-backdrop" (click)="deciding.set(null)">
-        <div class="modal" (click)="$event.stopPropagation()">
-          <div class="modal-head"><h3>{{ d.mode === 'approved' ? 'Approve' : 'Reject' }} · {{ store.orgName(d.item.orgId) }}</h3><button class="btn btn-sm" (click)="deciding.set(null)">×</button></div>
-          <div class="modal-body">
-            <div>Adjustment: <b>{{ d.item.kind === 'manual_grant' ? '+' : '-' }}{{ store.fmtNum(d.item.minutes) }}m</b></div>
-            <div class="field"><label>Note</label><input class="inp" [(ngModel)]="note" placeholder="Verification note" /></div>
+    @if (preview(); as p) {
+      <div class="modal-backdrop" (click)="preview.set(null)">
+        <div class="modal" style="max-width:560px" (click)="$event.stopPropagation()">
+          <div class="modal-head">
+            <h3>{{ p.mode === 'approved' ? 'Approve request' : p.mode === 'rejected' ? 'Reject request' : 'Request details' }}</h3>
+            <button class="btn btn-sm" (click)="preview.set(null)">×</button>
+          </div>
+          <div class="modal-body" style="display:grid; gap:12px">
+            <div><b>{{ p.item.summary }}</b> <span class="pill" style="margin-left:6px">{{ kindLabels[p.item.kind] }}</span></div>
+            <div class="kv"><span>Org ID</span><span class="mono">{{ p.item.orgId === 'global' ? 'All orgs (catalog)' : p.item.orgId }}</span></div>
+            <div class="kv"><span>Raised by</span><span class="mono">{{ p.item.requesterEmail }}</span></div>
+            <div class="kv"><span>Raised at</span><span class="mono">{{ fmt(p.item.requestedAt) }}</span></div>
+            <div class="kv"><span>Reason</span><span>{{ p.item.reason || '—' }}</span></div>
+
+            <table class="tbl">
+              <thead><tr><th>Field</th><th>Current</th><th>After approval</th></tr></thead>
+              <tbody>
+                @for (d of p.item.diff; track d.field) {
+                  <tr><td>{{ d.field }}</td><td class="muted">{{ d.from || '—' }}</td><td><b>{{ d.to }}</b></td></tr>
+                }
+              </tbody>
+            </table>
+
+            @if (p.item.priorApprovals.length) {
+              <div class="callout">
+                <div>
+                  <b>Earlier review</b>
+                  @for (x of p.item.priorApprovals; track x.at) {
+                    <div style="font-size:12.5px">Approved by <span class="mono">{{ x.byEmail }}</span> on {{ fmt(x.at) }}{{ x.note ? ' · “' + x.note + '”' : '' }}</div>
+                  }
+                </div>
+              </div>
+            }
+            @if (p.item.status !== 'pending') {
+              <div class="callout"><span>{{ p.item.status }} by <span class="mono">{{ p.item.decidedByEmail }}</span> on {{ fmt(p.item.decidedAt || '') }}{{ p.item.decisionNote ? ' · “' + p.item.decisionNote + '”' : '' }}</span></div>
+            }
+            @if (p.mode) {
+              @if (p.mode === 'approved' && !store.isSuperAdmin()) {
+                <div class="callout callout-warn"><span>Your approval is a first review; a super admin confirms before anything changes.</span></div>
+              }
+              <div class="field"><label>Note {{ p.mode === 'rejected' ? '(required)' : '(optional)' }}</label><input class="inp" [(ngModel)]="note" /></div>
+            }
           </div>
           <div class="modal-foot">
-            <button class="btn" (click)="deciding.set(null)">Cancel</button>
-            <button class="btn" [class.btn-primary]="d.mode === 'approved'" [class.btn-danger]="d.mode === 'rejected'" [disabled]="!note.trim()" (click)="confirmDecide()">Confirm</button>
+            <button class="btn" (click)="preview.set(null)">Close</button>
+            @if (p.mode) {
+              <button class="btn" [class.btn-primary]="p.mode === 'approved'" [class.btn-danger]="p.mode === 'rejected'" [disabled]="p.mode === 'rejected' && !note.trim()" (click)="confirm()">
+                {{ p.mode === 'approved' ? (store.isSuperAdmin() ? 'Approve and apply' : 'Approve for super admin') : 'Reject' }}
+              </button>
+            }
           </div>
         </div>
       </div>
     }
   `,
+  styles: [`
+    .kv { display: grid; grid-template-columns: 100px 1fr; gap: 10px; font-size: 13px; }
+    .kv > span:first-child { color: var(--ds-text-muted); }
+  `],
 })
 export class ApprovalsComponent {
   readonly store = inject(MockStoreService);
-  deciding = signal<{ item: ApprovalItem; mode: 'approved' | 'rejected' } | null>(null);
+  readonly kindLabels = KIND_LABELS;
+  preview = signal<{ item: ApprovalItem; mode: 'approved' | 'rejected' | null } | null>(null);
   note = '';
 
-  @HostListener('document:keydown.escape')
-  onEsc(): void { this.deciding.set(null); }
+  /** Pending first, then newest. */
+  readonly list = computed(() =>
+    [...this.store.state().approvals].sort((a, b) =>
+      a.status === b.status ? b.requestedAt.localeCompare(a.requestedAt) : a.status === 'pending' ? -1 : b.status === 'pending' ? 1 : 0
+    )
+  );
 
-  canDecide(a: ApprovalItem): boolean {
-    return this.store.can('approvals.decide') && !this.store.isOwnRequest(a);
+  @HostListener('document:keydown.escape')
+  onEsc(): void { this.preview.set(null); }
+
+  open(item: ApprovalItem, mode: 'approved' | 'rejected' | null): void {
+    this.note = '';
+    this.preview.set({ item, mode });
   }
-  decideTip(a: ApprovalItem): string {
-    if (!this.store.can('approvals.decide')) return this.store.whyDenied('approvals.decide');
-    if (this.store.isOwnRequest(a)) return 'Requester cannot self-approve (persona switch does not count)';
-    return 'Review request';
+
+  confirm(): void {
+    const p = this.preview();
+    if (!p?.mode) return;
+    this.store.decideApproval(p.item.id, p.mode, this.note);
+    this.preview.set(null);
   }
-  openDecide(item: ApprovalItem, mode: 'approved' | 'rejected'): void { this.note = ''; this.deciding.set({ item, mode }); }
-  confirmDecide(): void {
-    const d = this.deciding();
-    if (!d) return;
-    this.store.decideApproval(d.item.id, d.mode, this.note);
-    this.deciding.set(null);
+
+  fmt(iso: string): string {
+    return iso ? iso.slice(0, 16).replace('T', ' ') : '—';
   }
 }

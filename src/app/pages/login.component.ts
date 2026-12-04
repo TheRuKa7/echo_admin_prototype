@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MockStoreService } from '../data/mock-store.service';
+import { ROLE_LABELS } from '../data/seed';
 
 @Component({
   selector: 'app-login',
@@ -11,10 +12,10 @@ import { MockStoreService } from '../data/mock-store.service';
     <div class="login-wrap">
       <div class="login-card card">
         <div class="brand-row">
-          <span class="logo-dot">E</span>
+          <img class="logo-img" src="favicon.svg" alt="Echo" />
           <div>
             <div class="title">Echo Admin</div>
-            <div class="sub">Cognilix Internal Staff Console</div>
+            <div class="sub">Vanik internal staff console</div>
           </div>
           <span class="pill pill-indigo">STAFF CONSOLE</span>
         </div>
@@ -24,7 +25,11 @@ import { MockStoreService } from '../data/mock-store.service';
           <p class="sec">Sign in with your verified <code>&#64;cognilix.ai</code> Google Workspace account. Customer accounts are not permitted here.</p>
           <div class="field" style="margin-top: 14px">
             <label>Work email</label>
-            <input class="inp" [(ngModel)]="email" placeholder="rushil@cognilix.ai" />
+            <select class="sel" [(ngModel)]="email">
+              @for (s of store.state().staff; track s.id) {
+                <option [value]="s.email">{{ s.email }} · {{ roleLabels[s.role] }}</option>
+              }
+            </select>
           </div>
           @if (err()) { <div class="err-txt">{{ err() }}</div> }
           <button class="btn btn-primary full" (click)="nextSso()">Sign in with Google Workspace (&#64;cognilix.ai)</button>
@@ -64,7 +69,8 @@ import { MockStoreService } from '../data/mock-store.service';
   `],
 })
 export class LoginComponent {
-  private readonly store = inject(MockStoreService);
+  readonly store = inject(MockStoreService);
+  readonly roleLabels = ROLE_LABELS;
   private readonly router = inject(Router);
 
   email = 'rushil@cognilix.ai';

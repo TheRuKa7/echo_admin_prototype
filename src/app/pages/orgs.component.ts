@@ -19,12 +19,9 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls';
         <h1>Organizations</h1>
         <p>{{ store.state().orgs.length }} workspaces · Filter by tenure expiry, balance health, or search by domain.</p>
       </div>
-      <button
-        class="btn btn-primary"
-        [disabled]="!store.can('orgs.write')"
-        [title]="store.can('orgs.write') ? 'Provision workspace' : store.whyDenied('orgs.write')"
-        (click)="openNew()"
-      >+ New organization</button>
+      @if (store.can('orgs.write')) {
+        <button class="btn btn-primary" (click)="openNew()">+ New organization</button>
+      }
     </div>
 
     <div class="chips">
@@ -67,8 +64,8 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls';
             @for (o of paged(); track o.id) {
               <tr>
                 <td>
-                  <a [routerLink]="['/orgs', o.id]" style="font-weight:600">{{ o.name }}</a>
-                  <div class="muted" style="font-size:11.5px">{{ o.domains[0] }} · {{ store.staffName(o.accountOwnerStaffId) }}</div>
+                  <a class="mono" [routerLink]="['/orgs', o.id]" style="font-weight:600">{{ o.id }}</a>
+                  <div class="muted" style="font-size:11.5px">{{ o.name }} · {{ store.staffEmail(o.accountOwnerStaffId) }}</div>
                 </td>
                 <td>
                   <div>{{ store.planName(o.planId) }}</div>
@@ -149,7 +146,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls';
               <div class="field"><label>Access valid until</label><input type="date" class="inp" [(ngModel)]="newValidUntil" [disabled]="newType === 'internal'" /></div>
               <div class="field"><label>Account owner</label>
                 <select class="sel" [(ngModel)]="newOwnerId">
-                  @for (s of store.state().staff; track s.id) { <option [value]="s.id">{{ s.name }}</option> }
+                  @for (s of store.state().staff; track s.id) { <option [value]="s.id">{{ s.email }}</option> }
                 </select>
               </div>
             </div>

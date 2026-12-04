@@ -28,7 +28,7 @@ import { MockStoreService } from '../data/mock-store.service';
               @for (o of matchedOrgs(); track o.id) {
                 <button type="button" class="cmdk-row" (click)="go('/orgs/' + o.id)">
                   <div>
-                    <b>{{ o.name }}</b>
+                    <b class="mono">{{ o.id }}</b>
                     <span class="muted" style="margin-left:8px; font-size:12px">{{ o.domains[0] }}</span>
                   </div>
                   <span class="pill" style="font-size:10.5px">{{ store.planName(o.planId) }}</span>
@@ -39,9 +39,9 @@ import { MockStoreService } from '../data/mock-store.service';
             @if (matchedUsers().length) {
               <div class="cmdk-sec">Users (top {{ matchedUsers().length }})</div>
               @for (u of matchedUsers(); track u.id) {
-                <button type="button" class="cmdk-row" (click)="go('/orgs/' + u.orgId)">
+                <button type="button" class="cmdk-row" (click)="go('/users/' + u.id)">
                   <div>
-                    <b>{{ u.name }}</b>
+                    <b class="mono">{{ u.id }}</b>
                     <span class="mono muted" style="margin-left:8px">{{ store.maskEmail(u.email) }}</span>
                   </div>
                   <span class="muted" style="font-size:12px">{{ store.orgName(u.orgId) }}</span>
@@ -110,7 +110,7 @@ export class CommandPaletteComponent {
   readonly matchedUsers = computed(() => {
     const query = this.q().trim().toLowerCase();
     if (!query) return [];
-    return this.store.state().users.filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(query)).slice(0, 6);
+    return this.store.state().users.filter((u) => `${u.id} ${u.email}`.toLowerCase().includes(query)).slice(0, 6);
   });
 
   readonly matchedPages = computed(() => {

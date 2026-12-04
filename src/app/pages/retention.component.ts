@@ -31,7 +31,7 @@ import { PagerComponent } from '../shared/pager.component';
           <tbody>
             @for (r of paged(); track r.orgId) {
               <tr>
-                <td><a [routerLink]="['/orgs', r.orgId]"><b>{{ store.orgName(r.orgId) }}</b></a></td>
+                <td><a class="mono" [routerLink]="['/orgs', r.orgId]">{{ r.orgId }}</a></td>
                 <td class="mono">{{ r.recordingsDays }}d</td>
                 <td class="mono">{{ r.transcriptsDays }}d</td>
                 <td class="mono">{{ r.uploadsDays }}d</td>
@@ -58,7 +58,7 @@ import { PagerComponent } from '../shared/pager.component';
             @for (j of store.state().purgeJobs; track j.id) {
               <tr>
                 <td class="mono muted">{{ j.runAt.slice(5, 16).replace('T', ' ') }}</td>
-                <td><a [routerLink]="['/orgs', j.orgId]"><b>{{ j.orgName }}</b></a></td>
+                <td><a class="mono" [routerLink]="['/orgs', j.orgId]">{{ j.orgId }}</a></td>
                 <td class="sec">{{ j.artifactsSummary }}</td>
                 <td class="r mono">{{ store.fmtNum(j.itemsDeleted) }}</td>
                 <td><span class="pill" [class.pill-green]="j.status === 'completed'" [class.pill-red]="j.status === 'blocked_legal_hold'">{{ j.status }}</span></td>

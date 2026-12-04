@@ -14,12 +14,9 @@ import { OrgPickerComponent } from '../shared/org-picker.component';
         <h1>Support Sessions</h1>
         <p>Time-boxed workspace access. All test calls run here are tagged <code>billing_exempt</code>.</p>
       </div>
-      <button
-        class="btn btn-primary"
-        [disabled]="!store.can('sessions.start')"
-        [title]="store.can('sessions.start') ? 'Start timed session' : store.whyDenied('sessions.start')"
-        (click)="openStart()"
-      >+ Start session</button>
+      @if (store.can('sessions.start')) {
+        <button class="btn btn-primary" (click)="openStart()">+ Start session</button>
+      }
     </div>
 
     @if (store.activeSession(); as sess) {
@@ -71,8 +68,8 @@ import { OrgPickerComponent } from '../shared/org-picker.component';
           <tbody>
             @for (s of store.state().sessions; track s.id) {
               <tr>
-                <td><a [routerLink]="['/orgs', s.orgId]"><b>{{ store.orgName(s.orgId) }}</b></a></td>
-                <td>{{ s.staffName }}</td>
+                <td><a class="mono" [routerLink]="['/orgs', s.orgId]">{{ s.orgId }}</a></td>
+                <td class="mono">{{ store.staffEmail(s.staffId) }}</td>
                 <td class="sec">{{ s.reason }}</td>
                 <td class="mono">{{ s.durationMin }}m</td>
                 <td>{{ s.notifyAdmins ? 'Yes' : 'No' }}</td>

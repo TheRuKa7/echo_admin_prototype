@@ -2,34 +2,43 @@ import { AdminPermission, AdminState, CreditLot, CustomerRole, CustomerUser, Mon
 
 export const ROLE_LABELS: Record<StaffRole, string> = {
   super_admin: 'Super Admin',
-  support: 'Support',
-  billing_ops: 'Billing Ops',
-  solutions_engineer: 'Solutions Eng',
-  read_only: 'Read Only',
+  admin: 'Admin',
+  account_manager: 'Account Manager',
+  developer: 'Developer',
 };
 
+export const CUSTOMER_ROLE_LABELS: Record<CustomerRole, string> = {
+  org_admin: 'Org Admin',
+  org_agent_admin: 'Org Agent Admin',
+  campaign_manager: 'Campaign Manager',
+  viewer: 'Viewer',
+};
+
+/** What each Echo workspace role can do (shown in user detail). */
+export const CUSTOMER_ROLE_ACCESS: Record<CustomerRole, string> = {
+  org_admin: 'Workspace, team, campaigns and settings. No agent access.',
+  org_agent_admin: 'Build, edit and publish agents; run test calls.',
+  campaign_manager: 'Create and run campaigns; work Action Needed.',
+  viewer: 'Read-only dashboards and call logs.',
+};
+
+/** Super admin changes apply directly; everyone else's go to Approvals for super admin sign-off. */
 export const ROLE_PERMISSIONS: Record<StaffRole, AdminPermission[]> = {
   super_admin: [
     'orgs.read', 'orgs.write', 'users.read', 'users.write', 'sessions.start', 'agents.build',
-    'plans.read', 'plans.write', 'credits.write', 'approvals.decide', 'billing.read', 'billing.export',
+    'plans.read', 'plans.write', 'credits.write', 'approvals.read', 'approvals.decide', 'billing.read', 'billing.export',
     'retention.read', 'retention.write', 'audit.read', 'audit.export', 'staff.read', 'staff.write',
     'flags.read', 'flags.write', 'analytics.read',
   ],
-  support: [
-    'orgs.read', 'users.read', 'users.write', 'sessions.start',
-    'plans.read', 'billing.read', 'retention.read', 'audit.read', 'staff.read', 'flags.read', 'analytics.read',
+  admin: [
+    'orgs.read', 'orgs.write', 'users.read', 'users.write', 'sessions.start', 'agents.build',
+    'plans.read', 'plans.write', 'approvals.read', 'approvals.decide', 'billing.read', 'audit.read', 'staff.read',
   ],
-  billing_ops: [
-    'orgs.read', 'users.read', 'plans.read', 'plans.write', 'credits.write', 'approvals.decide',
-    'billing.read', 'billing.export', 'retention.read', 'audit.read', 'staff.read', 'analytics.read',
+  account_manager: [
+    'orgs.read', 'orgs.write', 'users.read', 'users.write', 'plans.read', 'approvals.read', 'audit.read',
   ],
-  solutions_engineer: [
-    'orgs.read', 'users.read', 'sessions.start', 'agents.build',
-    'plans.read', 'billing.read', 'audit.read', 'staff.read', 'flags.read', 'analytics.read',
-  ],
-  read_only: [
-    'orgs.read', 'users.read', 'plans.read', 'billing.read', 'retention.read', 'audit.read',
-    'staff.read', 'flags.read', 'analytics.read',
+  developer: [
+    'orgs.read', 'users.read', 'sessions.start', 'agents.build', 'audit.read',
   ],
 };
 
@@ -42,8 +51,8 @@ export const ALL_PERMISSION_META: { key: AdminPermission; label: string; group: 
   { key: 'agents.build', label: 'Create/edit customer agents in support sessions', group: 'Support & Agents' },
   { key: 'plans.read', label: 'View plans, credit lots & wallets', group: 'Commercial' },
   { key: 'plans.write', label: 'Create, edit & assign customer plans', group: 'Commercial' },
-  { key: 'credits.write', label: 'Grant or claw back expiring minutes', group: 'Commercial' },
-  { key: 'approvals.decide', label: 'Approve or reject credit requests', group: 'Commercial' },
+  { key: 'approvals.read', label: 'View change requests', group: 'Commercial' },
+  { key: 'approvals.decide', label: 'Approve change requests (admin: first review · super admin: final)', group: 'Commercial' },
   { key: 'billing.read', label: 'View billing & margin reports', group: 'Commercial' },
   { key: 'billing.export', label: 'Export billing CSVs', group: 'Commercial' },
   { key: 'retention.read', label: 'View retention policies & purge history', group: 'Governance' },
@@ -90,7 +99,7 @@ const SCALE_COMPANIES = [
 const FIRST_NAMES = ['Aarav', 'Vivaan', 'Aditya', 'Vihaan', 'Arjun', 'Reyansh', 'Ishaan', 'Shaurya', 'Ananya', 'Diya', 'Pari', 'Myra', 'Riya', 'Kavya', 'Saanvi', 'Meera'];
 const LAST_NAMES = ['Sharma', 'Patel', 'Reddy', 'Nair', 'Iyer', 'Kulkarni', 'Mehta', 'Gupta', 'Verma', 'Rao', 'Joshi', 'Banerjee', 'Deshmukh', 'Khanna', 'Bhatia', 'Agarwal'];
 const STAFF_IDS = ['st_rushil', 'st_ananya', 'st_meera', 'st_vikram', 'st_kabir'];
-const CUST_ROLES: CustomerRole[] = ['org_owner', 'ops_admin', 'agent_designer', 'campaign_manager', 'followup_specialist', 'billing_admin', 'viewer'];
+const CUST_ROLES: CustomerRole[] = ['org_agent_admin', 'campaign_manager', 'viewer'];
 const PLAN_IDS = ['plan_moglix_ent', 'plan_pi_monthly', 'plan_pi_phase1', 'plan_pi_uat', 'plan_trial'];
 
 export function createSeedState(): AdminState {
@@ -255,26 +264,26 @@ export function createSeedState(): AdminState {
   const allOrgs = [...coreOrgs, ...scaleOrgs];
 
   const coreUsers: CustomerUser[] = [
-    { id: 'u1', name: 'Neha Verma', email: 'neha.verma@moglix.com', orgId: 'org_moglix', role: 'org_owner', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(15) },
-    { id: 'u2', name: 'Siddharth Rao', email: 'siddharth.rao@moglix.com', orgId: 'org_moglix', role: 'ops_admin', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(42) },
-    { id: 'u3', name: 'Pooja Nair', email: 'pooja.nair@moglix.com', orgId: 'org_moglix', role: 'campaign_manager', scope: 'Saaniya OMT Acceptance', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(64) },
-    { id: 'u4', name: 'Karan Mehta', email: 'karan.mehta@moglix.com', orgId: 'org_moglix', role: 'followup_specialist', scope: 'Action Needed Queue', viewPii: false, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(180) },
-    { id: 'u5', name: 'Riya Gupta', email: 'riya.gupta@moglix.com', orgId: 'org_moglix', role: 'agent_designer', scope: 'Saaniya OMT Acceptance', viewPii: true, active: true, mfaEnabled: false, invitePending: false, lastActive: iso(290) },
-    { id: 'u6', name: 'Manish Joshi', email: 'manish.joshi@moglix.com', orgId: 'org_moglix', role: 'billing_admin', scope: 'all', viewPii: false, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(540) },
-    { id: 'u7', name: 'Aditi Kapoor', email: 'aditi.kapoor@moglix.com', orgId: 'org_moglix', role: 'viewer', scope: 'PaaS East Region', viewPii: false, active: true, mfaEnabled: false, invitePending: true, lastActive: 'Pending' },
-    { id: 'u8', name: 'Rajesh Kulkarni', email: 'rajesh.kulkarni@piind.com', orgId: 'org_pi', role: 'org_owner', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(30) },
-    { id: 'u9', name: 'Snehal Dave', email: 'snehal.dave@piind.com', orgId: 'org_pi', role: 'campaign_manager', scope: 'PI Packaging Follow-up', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(55) },
-    { id: 'u10', name: 'Pranav Shah', email: 'pranav.shah@piind.com', orgId: 'org_pi', role: 'campaign_manager', scope: 'PI Packaging Follow-up', viewPii: true, active: true, mfaEnabled: false, invitePending: false, lastActive: iso(190) },
-    { id: 'u11', name: 'Devika Patel', email: 'devika.patel@piind.com', orgId: 'org_pi', role: 'viewer', scope: 'PI Packaging Follow-up', viewPii: false, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(420) },
-    { id: 'u12', name: 'Harsh Solanki', email: 'harsh.solanki@piind.com', orgId: 'org_pi', role: 'viewer', scope: 'all', viewPii: false, active: false, mfaEnabled: false, invitePending: false, lastActive: '2026-11-28' },
-    { id: 'u13', name: 'Aarav Bose', email: 'aarav.bose@partnerops.in', orgId: 'org_moglix', role: 'agent_designer', scope: 'Saaniya OMT Acceptance', viewPii: false, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(95) },
-    { id: 'u14', name: 'Aarav Bose', email: 'aarav.bose@partnerops.in', orgId: 'org_pi', role: 'viewer', scope: 'all', viewPii: false, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(210) },
-    { id: 'u15', name: 'Rushil Kaul', email: 'rushil@cognilix.ai', orgId: 'org_cognilix', role: 'org_owner', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(5) },
-    { id: 'u16', name: 'Ananya Sen', email: 'ananya@cognilix.ai', orgId: 'org_cognilix', role: 'ops_admin', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(18) },
-    { id: 'u17', name: 'Vikram Iyer', email: 'vikram@cognilix.ai', orgId: 'org_cognilix', role: 'agent_designer', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(60) },
-    { id: 'u18', name: 'Tarun Khanna', email: 'tarun@acmelogistics.in', orgId: 'org_acme', role: 'org_owner', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(115) },
-    { id: 'u19', name: 'Nidhi Menon', email: 'nidhi@acmelogistics.in', orgId: 'org_acme', role: 'campaign_manager', scope: 'all', viewPii: false, active: true, mfaEnabled: false, invitePending: true, lastActive: 'Pending' },
-    { id: 'u20', name: 'Suresh Deshmukh', email: 'suresh@zenithpharma.co.in', orgId: 'org_zenith', role: 'org_owner', scope: 'all', viewPii: true, active: false, mfaEnabled: true, invitePending: false, lastActive: '2026-11-30' },
+    { id: 'usr_0001', name: 'Neha Verma', email: 'neha.verma@moglix.com', orgId: 'org_moglix', role: 'org_admin', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(15) },
+    { id: 'usr_0002', name: 'Siddharth Rao', email: 'siddharth.rao@moglix.com', orgId: 'org_moglix', role: 'org_admin', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(42) },
+    { id: 'usr_0003', name: 'Pooja Nair', email: 'pooja.nair@moglix.com', orgId: 'org_moglix', role: 'campaign_manager', scope: 'Saaniya OMT Acceptance', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(64) },
+    { id: 'usr_0004', name: 'Karan Mehta', email: 'karan.mehta@moglix.com', orgId: 'org_moglix', role: 'campaign_manager', scope: 'Action Needed Queue', viewPii: false, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(180) },
+    { id: 'usr_0005', name: 'Riya Gupta', email: 'riya.gupta@moglix.com', orgId: 'org_moglix', role: 'org_agent_admin', scope: 'Saaniya OMT Acceptance', viewPii: true, active: true, mfaEnabled: false, invitePending: false, lastActive: iso(290) },
+    { id: 'usr_0006', name: 'Manish Joshi', email: 'manish.joshi@moglix.com', orgId: 'org_moglix', role: 'viewer', scope: 'all', viewPii: false, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(540) },
+    { id: 'usr_0007', name: 'Aditi Kapoor', email: 'aditi.kapoor@moglix.com', orgId: 'org_moglix', role: 'viewer', scope: 'PaaS East Region', viewPii: false, active: true, mfaEnabled: false, invitePending: true, lastActive: 'Pending' },
+    { id: 'usr_0008', name: 'Rajesh Kulkarni', email: 'rajesh.kulkarni@piind.com', orgId: 'org_pi', role: 'org_admin', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(30) },
+    { id: 'usr_0009', name: 'Snehal Dave', email: 'snehal.dave@piind.com', orgId: 'org_pi', role: 'campaign_manager', scope: 'PI Packaging Follow-up', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(55) },
+    { id: 'usr_0010', name: 'Pranav Shah', email: 'pranav.shah@piind.com', orgId: 'org_pi', role: 'campaign_manager', scope: 'PI Packaging Follow-up', viewPii: true, active: true, mfaEnabled: false, invitePending: false, lastActive: iso(190) },
+    { id: 'usr_0011', name: 'Devika Patel', email: 'devika.patel@piind.com', orgId: 'org_pi', role: 'viewer', scope: 'PI Packaging Follow-up', viewPii: false, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(420) },
+    { id: 'usr_0012', name: 'Harsh Solanki', email: 'harsh.solanki@piind.com', orgId: 'org_pi', role: 'viewer', scope: 'all', viewPii: false, active: false, mfaEnabled: false, invitePending: false, lastActive: '2026-11-28' },
+    { id: 'usr_0013', name: 'Aarav Bose', email: 'aarav.bose@partnerops.in', orgId: 'org_moglix', role: 'org_agent_admin', scope: 'Saaniya OMT Acceptance', viewPii: false, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(95) },
+    { id: 'usr_0014', name: 'Aarav Bose', email: 'aarav.bose@partnerops.in', orgId: 'org_pi', role: 'viewer', scope: 'all', viewPii: false, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(210) },
+    { id: 'usr_0015', name: 'Rushil Kaul', email: 'rushil@cognilix.ai', orgId: 'org_cognilix', role: 'org_admin', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(5) },
+    { id: 'usr_0016', name: 'Ananya Sen', email: 'ananya@cognilix.ai', orgId: 'org_cognilix', role: 'org_admin', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(18) },
+    { id: 'usr_0017', name: 'Vikram Iyer', email: 'vikram@cognilix.ai', orgId: 'org_cognilix', role: 'org_agent_admin', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(60) },
+    { id: 'usr_0018', name: 'Tarun Khanna', email: 'tarun@acmelogistics.in', orgId: 'org_acme', role: 'org_admin', scope: 'all', viewPii: true, active: true, mfaEnabled: true, invitePending: false, lastActive: iso(115) },
+    { id: 'usr_0019', name: 'Nidhi Menon', email: 'nidhi@acmelogistics.in', orgId: 'org_acme', role: 'campaign_manager', scope: 'all', viewPii: false, active: true, mfaEnabled: false, invitePending: true, lastActive: 'Pending' },
+    { id: 'usr_0020', name: 'Suresh Deshmukh', email: 'suresh@zenithpharma.co.in', orgId: 'org_zenith', role: 'org_admin', scope: 'all', viewPii: true, active: false, mfaEnabled: true, invitePending: false, lastActive: '2026-11-30' },
   ];
 
   const scaleUsers: CustomerUser[] = [];
@@ -285,11 +294,11 @@ export function createSeedState(): AdminState {
       const ln = LAST_NAMES[(i * 7 + j * 3) % LAST_NAMES.length];
       const email = `${fn.toLowerCase()}.${ln.toLowerCase()}@${o.domains[0]}`;
       scaleUsers.push({
-        id: `us_${i}_${j}`,
+        id: `usr_${String(100 + i * 2 + j).padStart(4, '0')}`,
         name: `${fn} ${ln}`,
         email,
         orgId: o.id,
-        role: j === 0 ? 'org_owner' : CUST_ROLES[(i + j) % CUST_ROLES.length],
+        role: j === 0 ? 'org_admin' : CUST_ROLES[(i + j) % CUST_ROLES.length],
         scope: j === 0 ? 'all' : 'Default Campaigns',
         viewPii: j === 0 || i % 3 === 0,
         active: o.status !== 'suspended',
@@ -376,12 +385,12 @@ export function createSeedState(): AdminState {
 
   return {
     plans: [
-      { id: 'plan_trial', name: 'Trial', currency: 'INR', period: '1_week', defaultTenureDays: 7, creditExpiryRule: 'end_of_period', includedMinutes: 100, priceInr: 0, overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
-      { id: 'plan_pi_uat', name: 'PI UAT', currency: 'INR', period: '1_week', defaultTenureDays: 7, creditExpiryRule: 'end_of_period', includedMinutes: 200, priceInr: 0, overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
-      { id: 'plan_pi_phase1', name: 'PI Phase 1', currency: 'INR', period: '4_weeks', defaultTenureDays: 28, creditExpiryRule: 'end_of_period', includedMinutes: 2000, priceInr: 40000, overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
-      { id: 'plan_pi_monthly', name: 'PI Monthly', currency: 'INR', period: 'monthly', defaultTenureDays: 30, creditExpiryRule: 'end_of_period', includedMinutes: 2000, priceInr: 40000, overagePolicy: 'allow', blockSizeMinutes: 1000, blockPriceInr: 18000, blockCapPerPeriod: 2, warnThresholdPct1: 80, warnThresholdPct2: 95 },
-      { id: 'plan_moglix_ent', name: 'Moglix Enterprise', currency: 'INR', period: 'monthly', defaultTenureDays: 30, creditExpiryRule: 'rollover_30d', includedMinutes: 10000, priceInr: 165000, overagePolicy: 'allow', blockSizeMinutes: 2500, blockPriceInr: 40000, blockCapPerPeriod: 4, warnThresholdPct1: 80, warnThresholdPct2: 95 },
-      { id: 'plan_internal_exempt', name: 'Internal Unlimited (Exempt)', currency: 'INR', period: 'unlimited', defaultTenureDays: null, creditExpiryRule: 'never', includedMinutes: 999999, priceInr: 0, overagePolicy: 'exempt', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 90, warnThresholdPct2: 98 },
+      { id: 'plan_trial', billing: 'monthly', name: 'Trial', currency: 'INR', period: '1_week', defaultTenureDays: 7, creditExpiryRule: 'end_of_period', includedMinutes: 100, priceInr: 0, overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
+      { id: 'plan_pi_uat', billing: 'monthly', name: 'PI UAT', currency: 'INR', period: '1_week', defaultTenureDays: 7, creditExpiryRule: 'end_of_period', includedMinutes: 200, priceInr: 0, overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
+      { id: 'plan_pi_phase1', billing: 'subscription', termMonths: 1, name: 'PI Phase 1', currency: 'INR', period: '4_weeks', defaultTenureDays: 28, creditExpiryRule: 'end_of_period', includedMinutes: 2000, priceInr: 40000, overagePolicy: 'block', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 80, warnThresholdPct2: 95 },
+      { id: 'plan_pi_monthly', billing: 'monthly', name: 'PI Monthly', currency: 'INR', period: 'monthly', defaultTenureDays: 30, creditExpiryRule: 'end_of_period', includedMinutes: 2000, priceInr: 40000, overagePolicy: 'allow', blockSizeMinutes: 1000, blockPriceInr: 18000, blockCapPerPeriod: 2, warnThresholdPct1: 80, warnThresholdPct2: 95 },
+      { id: 'plan_moglix_ent', billing: 'subscription', termMonths: 12, name: 'Moglix Enterprise', currency: 'INR', period: 'monthly', defaultTenureDays: 30, creditExpiryRule: 'rollover_30d', includedMinutes: 10000, priceInr: 165000, overagePolicy: 'allow', blockSizeMinutes: 2500, blockPriceInr: 40000, blockCapPerPeriod: 4, warnThresholdPct1: 80, warnThresholdPct2: 95 },
+      { id: 'plan_internal_exempt', billing: 'monthly', name: 'Internal Unlimited (Exempt)', currency: 'INR', period: 'unlimited', defaultTenureDays: null, creditExpiryRule: 'never', includedMinutes: 999999, priceInr: 0, overagePolicy: 'exempt', blockSizeMinutes: 0, blockPriceInr: 0, blockCapPerPeriod: 0, warnThresholdPct1: 90, warnThresholdPct2: 98 },
     ],
     orgs: allOrgs,
     creditLots: [...coreLots, ...scaleLots],
@@ -408,38 +417,57 @@ export function createSeedState(): AdminState {
     ],
     staff: [
       { id: 'st_rushil', name: 'Rushil Kaul', email: 'rushil@cognilix.ai', role: 'super_admin', active: true, lastLogin: iso(4) },
-      { id: 'st_ananya', name: 'Ananya Sen', email: 'ananya@cognilix.ai', role: 'support', active: true, lastLogin: iso(16) },
-      { id: 'st_meera', name: 'Meera Iyer', email: 'meera@cognilix.ai', role: 'billing_ops', active: true, lastLogin: iso(45) },
-      { id: 'st_vikram', name: 'Vikram Nair', email: 'vikram@cognilix.ai', role: 'solutions_engineer', active: true, lastLogin: iso(35) },
-      { id: 'st_kabir', name: 'Kabir Malhotra', email: 'kabir@cognilix.ai', role: 'support', active: true, lastLogin: iso(90) },
-      { id: 'st_diya', name: 'Diya Chatterjee', email: 'diya@cognilix.ai', role: 'read_only', active: true, lastLogin: iso(120) },
+      { id: 'st_ananya', name: 'Ananya Sen', email: 'ananya@cognilix.ai', role: 'admin', active: true, lastLogin: iso(16) },
+      { id: 'st_meera', name: 'Meera Iyer', email: 'meera@cognilix.ai', role: 'account_manager', active: true, lastLogin: iso(45) },
+      { id: 'st_vikram', name: 'Vikram Nair', email: 'vikram@cognilix.ai', role: 'developer', active: true, lastLogin: iso(35) },
+      { id: 'st_kabir', name: 'Kabir Malhotra', email: 'kabir@cognilix.ai', role: 'account_manager', active: true, lastLogin: iso(90) },
+      { id: 'st_diya', name: 'Diya Chatterjee', email: 'diya@cognilix.ai', role: 'developer', active: true, lastLogin: iso(120) },
     ],
     approvals: [
       {
         id: 'apr_1',
         orgId: 'org_pi',
-        kind: 'manual_grant',
-        minutes: 1500,
-        expiresAt: addDaysIso(45),
-        reason: 'Phase 1 extra packaging surge requested by PI procurement head',
+        kind: 'org_access',
+        summary: 'Extend PI Industries access by 45 days',
+        diff: [{ field: 'Access valid until', from: addDaysIso(57), to: addDaysIso(102) }, { field: 'On expiry', from: 'Block new dials', to: 'Block new dials' }],
+        payload: { accessValidUntil: addDaysIso(102), onExpiryAction: 'block_dial' },
+        reason: 'Phase 1 packaging surge; PI procurement head asked for a longer pilot',
         requesterStaffId: 'st_meera',
-        requesterName: 'Meera Iyer',
+        requesterEmail: 'meera@cognilix.ai',
         requestedAt: iso(140),
+        priorApprovals: [{ byStaffId: 'st_ananya', byEmail: 'ananya@cognilix.ai', at: iso(90), note: 'Checked with PI SPOC on call' }],
+        status: 'pending',
+      },
+      {
+        id: 'apr_3',
+        orgId: 'org_acme',
+        kind: 'user_role',
+        summary: 'Change nidhi@acmelogistics.in role to Org Agent Admin',
+        diff: [{ field: 'Role', from: 'Campaign Manager', to: 'Org Agent Admin' }],
+        payload: { userId: 'usr_0019', role: 'org_agent_admin' },
+        reason: 'Owner wants Nidhi to tune the trial agent',
+        requesterStaffId: 'st_kabir',
+        requesterEmail: 'kabir@cognilix.ai',
+        requestedAt: iso(60),
+        priorApprovals: [],
         status: 'pending',
       },
       {
         id: 'apr_2',
         orgId: 'org_moglix',
-        kind: 'clawback',
-        minutes: 500,
-        reason: 'Revert duplicate promo grant entered 25 Nov',
-        requesterStaffId: 'st_rushil',
-        requesterName: 'Rushil Kaul',
+        kind: 'org_settings',
+        summary: 'Switch Moglix login mode to Microsoft Entra',
+        diff: [{ field: 'Login mode', from: 'Google Workspace', to: 'Microsoft Entra' }],
+        payload: { ssoMode: 'Microsoft Entra' },
+        reason: 'Moglix IT moving to Azure SSO (ECH-134)',
+        requesterStaffId: 'st_ananya',
+        requesterEmail: 'ananya@cognilix.ai',
         requestedAt: iso(4200),
-        status: 'approved',
-        decidedByName: 'Meera Iyer',
+        priorApprovals: [],
+        status: 'rejected',
+        decidedByEmail: 'rushil@cognilix.ai',
         decidedAt: iso(4100),
-        decisionNote: 'Verified duplicate promo ledger ID',
+        decisionNote: 'Wait for ECH-134 cutover date',
       },
     ],
     sessions: [
@@ -468,16 +496,16 @@ export function createSeedState(): AdminState {
     ],
     audit: [
       { id: 'aud_1', actor: 'rushil@cognilix.ai', actorRole: 'super_admin', action: 'org.legal_hold.enabled', orgId: 'org_zenith', orgName: 'Zenith Pharma', target: 'Retention Policy', reason: 'Disputed billing closeout — freeze artifacts', piiViewed: false, timestamp: iso(4300) },
-      { id: 'aud_2', actor: 'meera@cognilix.ai', actorRole: 'billing_ops', action: 'credits.approval.requested', orgId: 'org_pi', orgName: 'PI Industries', target: `+1,500 min (exp ${addDaysIso(45)})`, reason: 'Phase 1 extra packaging surge requested by PI procurement head', piiViewed: false, timestamp: iso(140) },
-      { id: 'aud_3', actor: 'vikram@cognilix.ai', actorRole: 'solutions_engineer', action: 'support_session.test_call_exempt', orgId: 'org_pi', orgName: 'PI Industries', target: 'Priya Packaging Follow-up', reason: '20-call parity test (billing_exempt, 0 customer min)', piiViewed: true, timestamp: iso(240) },
-      { id: 'aud_4', actor: 'ananya@cognilix.ai', actorRole: 'support', action: 'user.mfa.reset', orgId: 'org_moglix', orgName: 'Moglix', target: 'riya.gupta@moglix.com', reason: 'User changed phone; verified via owner', piiViewed: false, timestamp: iso(610) },
+      { id: 'aud_2', actor: 'meera@cognilix.ai', actorRole: 'account_manager', action: 'credits.approval.requested', orgId: 'org_pi', orgName: 'PI Industries', target: `+1,500 min (exp ${addDaysIso(45)})`, reason: 'Phase 1 extra packaging surge requested by PI procurement head', piiViewed: false, timestamp: iso(140) },
+      { id: 'aud_3', actor: 'vikram@cognilix.ai', actorRole: 'developer', action: 'support_session.test_call_exempt', orgId: 'org_pi', orgName: 'PI Industries', target: 'Priya Packaging Follow-up', reason: '20-call parity test (billing_exempt, 0 customer min)', piiViewed: true, timestamp: iso(240) },
+      { id: 'aud_4', actor: 'ananya@cognilix.ai', actorRole: 'admin', action: 'user.mfa.reset', orgId: 'org_moglix', orgName: 'Moglix', target: 'riya.gupta@moglix.com', reason: 'User changed phone; verified via owner', piiViewed: false, timestamp: iso(610) },
       { id: 'aud_5', actor: 'rushil@cognilix.ai', actorRole: 'super_admin', action: 'credits.granted', orgId: 'org_moglix', orgName: 'Moglix', target: `+500 min promo lot (exp ${addDaysIso(5)})`, reason: 'Q4 festival surge bonus', piiViewed: false, timestamp: iso(7200) },
       ...Array.from({ length: 24 }, (_, k) => {
         const o = scaleOrgs[k % scaleOrgs.length];
         return {
           id: `aud_sc_${k}`,
           actor: k % 2 === 0 ? 'ananya@cognilix.ai' : 'meera@cognilix.ai',
-          actorRole: (k % 2 === 0 ? 'support' : 'billing_ops') as StaffRole,
+          actorRole: (k % 2 === 0 ? 'admin' : 'account_manager') as StaffRole,
           action: k % 3 === 0 ? (o.status === 'suspended' ? 'org.access.expired' : 'org.access.extended') : k % 3 === 1 ? 'user.reinvite.forced' : 'org.plan.assigned',
           orgId: o.id,
           orgName: o.name,
@@ -489,11 +517,11 @@ export function createSeedState(): AdminState {
       }),
     ],
     flags: [
-      { key: 'gemini_4_live_sts', name: 'Gemini 4 Live STS Engine', description: 'Enable Gemini 4 Live realtime speech model in Voice Engine', enabled: true, targetOrgIds: ['org_cognilix', 'org_moglix'], targetRoles: ['org_owner', 'agent_designer'], rolloutPct: 100, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(300) },
-      { key: 'visual_converter_scripts', name: 'Visual Converter -> Script Gen', description: 'Compile visual converter steps into Python / YAML / JSON scripts', enabled: true, targetOrgIds: ['org_moglix', 'org_pi'], targetRoles: ['org_owner', 'ops_admin', 'agent_designer'], rolloutPct: 100, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(900) },
-      { key: 'input_enrichment_fanout', name: '1:N Contact Fan-out Enrichment', description: 'Pre-call Input Enrichment node fan-out into SPOC call rows', enabled: true, targetOrgIds: ['org_moglix'], targetRoles: ['agent_designer'], rolloutPct: 50, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(1800) },
-      { key: 'auto_overage_slack_alert', name: 'Low-Balance & Expiry Alerts', description: 'Notify org admins at 80% wallet usage or <=7d tenure remaining', enabled: false, targetOrgIds: ['org_pi', 'org_moglix', 'org_acme'], targetRoles: ['org_owner', 'billing_admin'], rolloutPct: 25, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(2400) },
-      { key: 'posthog_session_replay_masked', name: 'PostHog PII-Masked Replay', description: 'Anonymized product UX funnels & replay events', enabled: false, targetOrgIds: ['org_cognilix'], targetRoles: ['org_owner', 'viewer'], rolloutPct: 10, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(3200) },
+      { key: 'gemini_4_live_sts', name: 'Gemini 4 Live STS Engine', description: 'Enable Gemini 4 Live realtime speech model in Voice Engine', enabled: true, targetOrgIds: ['org_cognilix', 'org_moglix'], targetRoles: ['org_admin', 'org_agent_admin'], rolloutPct: 100, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(300) },
+      { key: 'visual_converter_scripts', name: 'Visual Converter -> Script Gen', description: 'Compile visual converter steps into Python / YAML / JSON scripts', enabled: true, targetOrgIds: ['org_moglix', 'org_pi'], targetRoles: ['org_admin', 'org_agent_admin'], rolloutPct: 100, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(900) },
+      { key: 'input_enrichment_fanout', name: '1:N Contact Fan-out Enrichment', description: 'Pre-call Input Enrichment node fan-out into SPOC call rows', enabled: true, targetOrgIds: ['org_moglix'], targetRoles: ['org_agent_admin'], rolloutPct: 50, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(1800) },
+      { key: 'auto_overage_slack_alert', name: 'Low-Balance & Expiry Alerts', description: 'Notify org admins at 80% wallet usage or <=7d tenure remaining', enabled: false, targetOrgIds: ['org_pi', 'org_moglix', 'org_acme'], targetRoles: ['org_admin', 'viewer'], rolloutPct: 25, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(2400) },
+      { key: 'posthog_session_replay_masked', name: 'PostHog PII-Masked Replay', description: 'Anonymized product UX funnels & replay events', enabled: false, targetOrgIds: ['org_cognilix'], targetRoles: ['org_admin', 'viewer'], rolloutPct: 10, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(3200) },
     ],
   };
 }

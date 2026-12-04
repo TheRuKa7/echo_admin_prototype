@@ -19,7 +19,7 @@ interface NavGroup {
     <div class="app-wrap">
       <aside class="sidebar">
         <div class="sb-brand">
-          <span class="logo-dot">E</span>
+          <img class="logo-img" src="favicon.svg" alt="Echo" />
           <div>
             <div class="sb-name">Echo Admin</div>
             <div class="sb-sub">Cognilix Staff</div>
@@ -61,6 +61,7 @@ interface NavGroup {
           </div>
 
           <div class="tb-right">
+            @if (store.isSuperAdmin()) {
             <label class="acting-box" title="MVP hides support sessions, billing, retention, flags and analytics">
               <span class="muted">Release</span>
               <select class="sel tb-sel" [ngModel]="store.releaseMode()" (ngModelChange)="onRelease($event)">
@@ -68,14 +69,11 @@ interface NavGroup {
                 <option value="full">Full</option>
               </select>
             </label>
-            <label class="acting-box" title="Switch simulated staff RBAC role">
-              <span class="muted">Role</span>
-              <select class="sel tb-sel" [ngModel]="store.activeStaffId()" (ngModelChange)="onSwitchStaff($event)">
-                @for (s of store.state().staff; track s.id) {
-                  <option [value]="s.id">{{ s.name }} ({{ roleLabels[s.role] }})</option>
-                }
-              </select>
-            </label>
+            }
+            <span class="acting-box" title="Signed-in staff account">
+              <span class="mono">{{ store.activeStaff().email }}</span>
+              <span class="pill pill-indigo">{{ roleLabels[store.activeStaff().role] }}</span>
+            </span>
 
             <button class="btn btn-sm" (click)="store.darkMode.set(!store.darkMode())">
               {{ store.darkMode() ? 'Light' : 'Dark' }}
@@ -214,12 +212,6 @@ export class ShellComponent {
   onRelease(mode: ReleaseMode): void {
     this.store.setReleaseMode(mode);
     if (!this.store.routeEnabled(this.router.url)) this.router.navigateByUrl('/overview');
-  }
-
-  onSwitchStaff(staffId: string): void {
-    this.store.actAs(staffId);
-    const s = this.store.activeStaff();
-    this.store.notify(`Acting as ${s.name} · ${ROLE_LABELS[s.role]}`);
   }
 
   formatCountdown(sec: number): string {

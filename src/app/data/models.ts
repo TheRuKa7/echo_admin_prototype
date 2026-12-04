@@ -1,13 +1,7 @@
-export type StaffRole = 'super_admin' | 'support' | 'billing_ops' | 'solutions_engineer' | 'read_only';
+export type StaffRole = 'super_admin' | 'admin' | 'account_manager' | 'developer';
 
-export type CustomerRole =
-  | 'org_owner'
-  | 'ops_admin'
-  | 'agent_designer'
-  | 'campaign_manager'
-  | 'followup_specialist'
-  | 'billing_admin'
-  | 'viewer';
+/** Echo workspace roles. org_admin manages the workspace but has no agent access. */
+export type CustomerRole = 'org_admin' | 'org_agent_admin' | 'campaign_manager' | 'viewer';
 
 export type AdminPermission =
   | 'orgs.read'
@@ -19,6 +13,7 @@ export type AdminPermission =
   | 'plans.read'
   | 'plans.write'
   | 'credits.write'
+  | 'approvals.read'
   | 'approvals.decide'
   | 'billing.read'
   | 'billing.export'
@@ -66,6 +61,10 @@ export interface Plan {
   name: string;
   currency: 'INR' | 'USD';
   period: 'monthly' | '4_weeks' | '1_week' | 'unlimited';
+  /** subscription = fixed term billed up front; monthly = renews and bills every month. */
+  billing: 'subscription' | 'monthly';
+  /** Term length in months for subscription plans. */
+  termMonths?: number;
   defaultTenureDays: number | null; // e.g. 7, 28, 30, 365
   creditExpiryRule: CreditExpiryRule;
   includedMinutes: number;
@@ -172,20 +171,33 @@ export interface StaffMember {
   lastLogin: string;
 }
 
+export type ChangeKind = 'org_status' | 'org_settings' | 'org_access' | 'plan_assign' | 'plan_save' | 'user_role' | 'user_status';
+
+export interface PriorApproval {
+  byStaffId: string;
+  byEmail: string;
+  at: string;
+  note: string;
+}
+
+/** A change raised by a non-super-admin; a super admin gives the final confirmation. */
 export interface ApprovalItem {
   id: string;
   orgId: string;
-  kind: 'manual_grant' | 'clawback';
-  minutes: number;
-  expiresAt?: string | null;
+  kind: ChangeKind;
+  /** One-line description of exactly what will change. */
+  summary: string;
+  /** Field-level before/after shown in the review preview. */
+  diff: { field: string; from: string; to: string }[];
+  /** Data used to apply the change on final approval. */
+  payload: Record<string, unknown>;
   reason: string;
   requesterStaffId: string;
-  requesterName: string;
-  /** Signed-in (SSO) identity behind the request, even when acting as another persona. */
-  requesterRealStaffId?: string;
+  requesterEmail: string;
   requestedAt: string;
+  priorApprovals: PriorApproval[];
   status: 'pending' | 'approved' | 'rejected';
-  decidedByName?: string;
+  decidedByEmail?: string;
   decidedAt?: string;
   decisionNote?: string;
 }
