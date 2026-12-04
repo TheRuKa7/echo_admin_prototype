@@ -27,6 +27,7 @@ import { MockStoreService } from '../data/mock-store.service';
         <div class="kpi-val">{{ activeOrgsCount() }} <span class="muted" style="font-size:13px">/ {{ store.state().orgs.length }}</span></div>
         <div class="kpi-sub">{{ suspendedCount() }} suspended · 1 internal</div>
       </div>
+      @if (store.isFull()) {
       <div class="kpi">
         <div class="kpi-label">MRR (Dec)</div>
         <div class="kpi-val">{{ store.fmtInr(mrrInr()) }}</div>
@@ -41,12 +42,13 @@ import { MockStoreService } from '../data/mock-store.service';
           Margin {{ store.fmtInr(portfolio().margin) }} · {{ store.fmtInr(portfolio().revenue) }} rev / {{ store.fmtInr(portfolio().totalCost) }} cost
         </div>
       </div>
+      }
       <div class="kpi">
         <div class="kpi-label">Paid usage (30d)</div>
         <div class="kpi-val">{{ store.fmtNum(paidMinutes30d()) }}m</div>
         <div class="kpi-sub">Deducted from org lots</div>
       </div>
-      @if (store.routeEnabled('/billing')) {
+      @if (store.isFull() && store.routeEnabled('/billing')) {
       <div class="kpi">
         <div class="kpi-label">Exempt / Internal cost</div>
         <div class="kpi-val">{{ store.fmtInr(portfolio().internalCost + exemptStats().cost) }}</div>
@@ -95,7 +97,7 @@ import { MockStoreService } from '../data/mock-store.service';
       <section class="card">
         <div class="card-head">
           <h2>Recent activity</h2>
-          <a routerLink="/audit" style="font-size:12px">All events →</a>
+          @if (store.routeEnabled('/audit')) { <a routerLink="/audit" style="font-size:12px">All events →</a> }
         </div>
         <div class="scroll-x">
           <table class="tbl">
@@ -105,7 +107,7 @@ import { MockStoreService } from '../data/mock-store.service';
                 <tr>
                   <td class="mono muted">{{ a.timestamp.slice(5, 16).replace('T', ' ') }}</td>
                   <td class="trunc" style="max-width:130px">{{ store.maskEmail(a.actor) }}</td>
-                  <td><a class="mono" [routerLink]="a.orgId === 'global' ? '/audit' : ['/orgs', a.orgId]">{{ a.orgId }}</a></td>
+                  <td><a class="mono" [routerLink]="a.orgId === 'global' ? (store.routeEnabled('/audit') ? '/audit' : '/overview') : ['/orgs', a.orgId]">{{ a.orgId }}</a></td>
                   <td><span class="mono" style="word-break: break-word">{{ a.action }}</span></td>
                 </tr>
               }
@@ -115,6 +117,7 @@ import { MockStoreService } from '../data/mock-store.service';
       </section>
     </div>
 
+    @if (store.isFull()) {
     <section class="card">
       <div class="card-head">
         <div>
@@ -167,6 +170,7 @@ import { MockStoreService } from '../data/mock-store.service';
         </div>
       </div>
     </section>
+    }
   `,
   styles: [`
     .alert-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--ds-border); color: var(--ds-text); text-decoration: none; }

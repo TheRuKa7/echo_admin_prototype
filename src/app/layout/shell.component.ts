@@ -47,7 +47,7 @@ interface NavGroup {
             </div>
           }
 
-          @if (store.pinnedOrgs().length) {
+          @if (store.isFull() && store.pinnedOrgs().length) {
             <div class="sb-group">
               <div class="sb-group-head"><span>★ Pinned Orgs</span></div>
               @for (o of store.pinnedOrgs(); track o.id) {
@@ -58,7 +58,7 @@ interface NavGroup {
             </div>
           }
 
-          @if (store.recentOrgs().length) {
+          @if (store.isFull() && store.recentOrgs().length) {
             <div class="sb-group">
               <div class="sb-group-head"><span>Recent</span></div>
               @for (o of store.recentOrgs(); track o.id) {
@@ -81,7 +81,7 @@ interface NavGroup {
             <button type="button" class="btn btn-sm nav-toggle" aria-label="Menu" (click)="mobileNavOpen.set(!mobileNavOpen())">☰</button>
             <span class="pill pill-indigo" style="font-weight:700; letter-spacing:0.04em">STAFF</span>
             <button type="button" class="cmd-trigger" (click)="store.cmdkOpen.set(true)">
-              <span class="muted cmd-long">Jump to org, user (u:), or action (>)…</span>
+              <span class="muted cmd-long">{{ store.isFull() ? 'Jump to org, user (u:), or action (>)…' : 'Jump to org or user…' }}</span>
               <span class="muted cmd-short">Search…</span>
               <span class="pill mono" style="font-size:10.5px; padding:1px 6px">⌘K</span>
             </button>
@@ -89,7 +89,7 @@ interface NavGroup {
 
           <div class="tb-right">
             @if (store.isSuperAdmin()) {
-            <label class="acting-box" title="MVP hides support sessions, billing, retention, flags and analytics">
+            <label class="acting-box" title="MVP shows core onboarding & org/user ops only; Full adds ROI, add-ons, bulk ops, approvals, audit, sessions, billing, retention, flags & analytics">
               <span class="muted">Release</span>
               <select class="sel tb-sel" [ngModel]="store.releaseMode()" (ngModelChange)="onRelease($event)">
                 <option value="mvp">MVP</option>

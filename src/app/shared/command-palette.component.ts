@@ -22,17 +22,19 @@ import { MockStoreService } from '../data/mock-store.service';
             <span class="pill" style="font-size:10.5px">ESC</span>
           </div>
 
-          <div class="cmdk-hints">
-            <span><code>o:</code> Orgs</span>
-            <span><code>u:</code> Users</span>
-            <span><code>&gt;</code> Quick actions</span>
-            <span class="muted" style="margin-left:auto">
-              Indexed: {{ store.fmtNum(store.indexStats.totalOrgs) }} orgs · {{ store.fmtNum(store.indexStats.totalUsers) }} users · ~{{ store.indexStats.queryLatencyMs }}ms
-            </span>
-          </div>
+          @if (store.isFull()) {
+            <div class="cmdk-hints">
+              <span><code>o:</code> Orgs</span>
+              <span><code>u:</code> Users</span>
+              <span><code>&gt;</code> Quick actions</span>
+              <span class="muted" style="margin-left:auto">
+                Indexed: {{ store.fmtNum(store.indexStats.totalOrgs) }} orgs · {{ store.fmtNum(store.indexStats.totalUsers) }} users · ~{{ store.indexStats.queryLatencyMs }}ms
+              </span>
+            </div>
+          }
 
           <div class="cmdk-body">
-            @if (!q().trim() && store.pinnedOrgs().length) {
+            @if (store.isFull() && !q().trim() && store.pinnedOrgs().length) {
               <div class="cmdk-sec">★ Pinned Workspaces</div>
               @for (o of store.pinnedOrgs(); track o.id) {
                 <button type="button" class="cmdk-row" (click)="go('/orgs/' + o.id)">
@@ -46,7 +48,7 @@ import { MockStoreService } from '../data/mock-store.service';
               }
             }
 
-            @if (matchedActions().length) {
+            @if (store.isFull() && matchedActions().length) {
               <div class="cmdk-sec">Quick Actions</div>
               @for (act of matchedActions(); track act.id) {
                 <button type="button" class="cmdk-row" (click)="runAction(act.route, act.queryParams)">

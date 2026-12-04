@@ -1,5 +1,6 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { MockStoreService } from '../data/mock-store.service';
 
 @Component({
   selector: 'app-pager',
@@ -9,8 +10,10 @@ import { FormsModule } from '@angular/forms';
     @if (total() > 0) {
       <div class="pager">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
-          <span class="muted">Showing <b>{{ startIdx() }}–{{ endIdx() }}</b> of <b>{{ total() }}</b> matches</span>
-          <span class="pill mono" style="font-size:10.5px" title="Keyset cursor pagination offset">cursor: {{ cursorToken() }}</span>
+          <span class="muted">Showing <b>{{ startIdx() }}–{{ endIdx() }}</b> of <b>{{ total() }}</b></span>
+          @if (store.isFull()) {
+            <span class="pill mono" style="font-size:10.5px" title="Keyset cursor pagination offset">cursor: {{ cursorToken() }}</span>
+          }
         </div>
         <div class="pg-ctrl">
           <label class="muted" style="display:flex; align-items:center; gap:5px; font-size:12px">
@@ -36,6 +39,7 @@ import { FormsModule } from '@angular/forms';
   `],
 })
 export class PagerComponent {
+  readonly store = inject(MockStoreService);
   total = input.required<number>();
   page = input.required<number>();
   pageSize = input<number>(15);

@@ -13,7 +13,7 @@ import { MockStoreService } from '../data/mock-store.service';
     <div class="page-head">
       <div>
         <h1>Plans</h1>
-        <p>Subscription or monthly plans with minute allocations, seat limits, enterprise features, and add-ons.</p>
+        <p>{{ store.isFull() ? 'Subscription or monthly plans with minute allocations, seat limits, enterprise features, and add-ons.' : 'Basic commercial plans with minute allocations, seat limits, and tenure rules.' }}</p>
       </div>
       @if (store.can('plans.write')) { <button class="btn btn-primary" (click)="openEdit()">+ Create plan</button> }
     </div>
@@ -21,7 +21,13 @@ import { MockStoreService } from '../data/mock-store.service';
     <div class="card" style="margin-bottom:14px">
       <div class="scroll-x">
         <table class="tbl">
-          <thead><tr><th>Plan ID</th><th>Billing</th><th>Tenure & Expiry</th><th class="r">Minutes</th><th class="r">Seats</th><th>Features</th><th class="r">Price</th><th>Overage</th><th class="r">Orgs</th><th></th></tr></thead>
+          <thead>
+            <tr>
+              <th>Plan ID</th><th>Billing</th><th>Tenure & Expiry</th><th class="r">Minutes</th><th class="r">Seats</th>
+              @if (store.isFull()) { <th>Features</th> }
+              <th class="r">Price</th><th>Overage</th><th class="r">Orgs</th><th></th>
+            </tr>
+          </thead>
           <tbody>
             @for (p of store.state().plans; track p.id) {
               <tr>
@@ -36,12 +42,14 @@ import { MockStoreService } from '../data/mock-store.service';
                 </td>
                 <td class="r mono">{{ p.overagePolicy === 'exempt' ? '∞' : store.fmtNum(p.includedMinutes) }}</td>
                 <td class="r mono">{{ p.seatLimit === null ? 'Unlimited' : p.seatLimit + ' seats' }}</td>
-                <td>
-                  <div style="display:flex; gap:4px; flex-wrap:wrap; max-width:220px">
-                    @for (f of p.features; track f) { <span class="pill" style="font-size:10px">{{ featureLabels[f] }}</span> }
-                    @if (!p.features.length) { <span class="muted" style="font-size:11.5px">Base</span> }
-                  </div>
-                </td>
+                @if (store.isFull()) {
+                  <td>
+                    <div style="display:flex; gap:4px; flex-wrap:wrap; max-width:220px">
+                      @for (f of p.features; track f) { <span class="pill" style="font-size:10px">{{ featureLabels[f] }}</span> }
+                      @if (!p.features.length) { <span class="muted" style="font-size:11.5px">Base</span> }
+                    </div>
+                  </td>
+                }
                 <td class="r">{{ p.priceInr ? store.fmtInr(p.priceInr) : 'Free' }}</td>
                 <td>
                   @if (p.overagePolicy === 'allow') {
@@ -61,6 +69,7 @@ import { MockStoreService } from '../data/mock-store.service';
       </div>
     </div>
 
+    @if (store.isFull()) {
     <div class="card">
       <div class="card-head">
         <h2>Add-ons Catalog</h2>
@@ -88,13 +97,14 @@ import { MockStoreService } from '../data/mock-store.service';
         </table>
       </div>
     </div>
+    }
 
     @if (editing(); as ed) {
       <div class="modal-backdrop" (click)="editing.set(null)">
         <div class="modal" (click)="$event.stopPropagation()">
           <div class="modal-head"><h3>{{ isNew ? 'Create Plan' : 'Edit · ' + ed.name }}</h3><button class="btn btn-sm" (click)="editing.set(null)">×</button></div>
           <div class="modal-body">
-            @if (!store.isSuperAdmin()) {
+            @if (store.isFull() && !store.isSuperAdmin()) {
               <div class="callout"><span>Saving sends this plan to a super admin for confirmation.</span></div>
             }
             <div class="field"><label>Name</label><input class="inp" [(ngModel)]="ed.name" /></div>
@@ -136,17 +146,19 @@ import { MockStoreService } from '../data/mock-store.service';
                 </select>
               </div>
             </div>
-            <div class="field">
-              <label>Included Enterprise Features</label>
-              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:6px; margin-top:4px">
-                @for (f of allFeatures; track f) {
-                  <label style="display:flex; align-items:center; gap:6px; font-weight:400; font-size:12.5px">
-                    <input type="checkbox" [checked]="ed.features.includes(f)" (change)="toggleFeature(ed, f)" />
-                    <span>{{ featureLabels[f] }}</span>
-                  </label>
-                }
+            @if (store.isFull()) {
+              <div class="field">
+                <label>Included Enterprise Features</label>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:6px; margin-top:4px">
+                  @for (f of allFeatures; track f) {
+                    <label style="display:flex; align-items:center; gap:6px; font-weight:400; font-size:12.5px">
+                      <input type="checkbox" [checked]="ed.features.includes(f)" (change)="toggleFeature(ed, f)" />
+                      <span>{{ featureLabels[f] }}</span>
+                    </label>
+                  }
+                </div>
               </div>
-            </div>
+            }
           </div>
           <div class="modal-foot">
             <button class="btn" (click)="editing.set(null)">Cancel</button>

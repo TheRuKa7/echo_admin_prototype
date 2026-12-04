@@ -20,12 +20,14 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
       <div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
           <h1>Organizations</h1>
-          <span class="scale-badge">Indexed: {{ store.fmtNum(store.indexStats.totalOrgs) }} orgs · ~{{ store.indexStats.queryLatencyMs }}ms</span>
+          @if (store.isFull()) {
+            <span class="scale-badge">Indexed: {{ store.fmtNum(store.indexStats.totalOrgs) }} orgs · ~{{ store.indexStats.queryLatencyMs }}ms</span>
+          }
         </div>
-        <p>{{ store.state().orgs.length }} interactive workspaces · Filter by saved views, structured tokens, or tenure health.</p>
+        <p>{{ store.state().orgs.length }} workspaces · Filter by status, plan, or search by name or domain.</p>
       </div>
       <div class="head-actions">
-        <button class="btn" (click)="exportFilteredCsv()">Export CSV</button>
+        @if (store.isFull()) { <button class="btn" (click)="exportFilteredCsv()">Export CSV</button> }
         @if (store.can('orgs.write')) {
           <button class="btn btn-primary" (click)="openNew()">+ New organization</button>
         }
@@ -34,6 +36,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
 
     <app-filter-bar
       allLabel="Views: All ({{ store.state().orgs.length }})"
+      [showViews]="store.isFull()"
       [views]="orgViews()"
       [activeViewId]="activeViewId()"
       [query]="q()"
@@ -99,7 +102,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
         <option value="expiry">Sort: Access expiry (soonest)</option>
         <option value="balance">Sort: Lowest balance %</option>
         <option value="calls">Sort: Calls (7d)</option>
-        <option value="roi">Sort: ROI (lowest first)</option>
+        @if (store.isFull()) { <option value="roi">Sort: ROI (lowest first)</option> }
       </select>
     </app-filter-bar>
 
@@ -108,8 +111,10 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
         <table class="tbl">
           <thead>
             <tr>
-              <th style="width:32px"><input type="checkbox" [checked]="allPagedSelected()" (change)="toggleAllPaged()" title="Select page rows" /></th>
-              <th style="width:32px"></th>
+              @if (store.isFull()) {
+                <th style="width:32px"><input type="checkbox" [checked]="allPagedSelected()" (change)="toggleAllPaged()" title="Select page rows" /></th>
+                <th style="width:32px"></th>
+              }
               <th>Organization</th>
               <th>Plan & Access Tenure</th>
               <th>Minutes Left</th>
@@ -120,17 +125,19 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
           </thead>
           <tbody>
             @for (o of paged(); track o.id) {
-              <tr [class.row-sel]="isSelected(o.id)">
-                <td><input type="checkbox" [checked]="isSelected(o.id)" (change)="toggleOne(o.id)" /></td>
-                <td>
-                  <button
-                    type="button"
-                    class="star-btn"
-                    [class.on]="store.isPinnedOrg(o.id)"
-                    (click)="store.togglePinOrg(o.id)"
-                    [title]="store.isPinnedOrg(o.id) ? 'Unpin org' : 'Pin org to sidebar & palette'"
-                  >{{ store.isPinnedOrg(o.id) ? '★' : '☆' }}</button>
-                </td>
+              <tr [class.row-sel]="store.isFull() && isSelected(o.id)">
+                @if (store.isFull()) {
+                  <td><input type="checkbox" [checked]="isSelected(o.id)" (change)="toggleOne(o.id)" /></td>
+                  <td>
+                    <button
+                      type="button"
+                      class="star-btn"
+                      [class.on]="store.isPinnedOrg(o.id)"
+                      (click)="store.togglePinOrg(o.id)"
+                      [title]="store.isPinnedOrg(o.id) ? 'Unpin org' : 'Pin org to sidebar & palette'"
+                    >{{ store.isPinnedOrg(o.id) ? '★' : '☆' }}</button>
+                  </td>
+                }
                 <td>
                   <a class="mono" [routerLink]="['/orgs', o.id]" style="font-weight:600">{{ o.id }}</a>
                   <div class="muted" style="font-size:11.5px">{{ o.name }} · {{ store.staffEmail(o.accountOwnerStaffId) }}</div>
@@ -176,13 +183,15 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
                 </td>
                 <td class="r">
                   <div style="display:inline-flex; gap:6px">
-                    <button type="button" class="btn btn-sm" (click)="peekOrg.set(o)">Peek</button>
+                    @if (store.isFull()) {
+                      <button type="button" class="btn btn-sm" (click)="peekOrg.set(o)">Peek</button>
+                    }
                     <a class="btn btn-sm" [routerLink]="['/orgs', o.id]">Open</a>
                   </div>
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="8"><div class="empty">No matching organizations.</div></td></tr>
+              <tr><td [attr.colspan]="store.isFull() ? 8 : 6"><div class="empty">No matching organizations.</div></td></tr>
             }
           </tbody>
         </table>
@@ -196,7 +205,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
       />
     </div>
 
-    @if (selectedCount() > 0) {
+    @if (store.isFull() && selectedCount() > 0) {
       <div class="bulk-bar">
         <span><b>{{ selectedCount() }}</b> workspace{{ selectedCount() === 1 ? '' : 's' }} selected</span>
         <div style="display:flex; gap:8px; flex-wrap:wrap">
@@ -209,7 +218,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
       </div>
     }
 
-    @if (peekOrg(); as po) {
+    @if (store.isFull() && peekOrg(); as po) {
       <div class="drawer-backdrop" (click)="peekOrg.set(null)">
         <aside class="drawer" (click)="$event.stopPropagation()">
           <div class="drawer-head">
@@ -310,14 +319,18 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
               <label>Organization name</label>
               <input class="inp" [(ngModel)]="newName" (ngModelChange)="onNewNameChange($event)" placeholder="e.g. Hindalco Packaging" />
             </div>
-            <div class="grid-2" style="gap:10px">
-              <div class="field"><label>Verified domain</label><input class="inp" [(ngModel)]="newDomain" placeholder="e.g. hindalco.com" /></div>
-              <div class="field"><label>URL / API slug</label><input class="inp mono" [(ngModel)]="newSlug" (ngModelChange)="slugEdited = true" placeholder="hindalco-packaging" /></div>
-            </div>
-            <div class="field"><label>External ID (CRM / automation key, optional)</label><input class="inp mono" [(ngModel)]="newExternalId" placeholder="e.g. sf_001_hindalco" /></div>
-            <div class="callout" style="font-size:11.5px; padding:7px 10px">
-              <span>ID preview: <code class="mono">org_01j…</code> · slug <code class="mono">{{ previewSlug() }}</code></span>
-            </div>
+            @if (store.isFull()) {
+              <div class="grid-2" style="gap:10px">
+                <div class="field"><label>Verified domain</label><input class="inp" [(ngModel)]="newDomain" placeholder="e.g. hindalco.com" /></div>
+                <div class="field"><label>URL / API slug</label><input class="inp mono" [(ngModel)]="newSlug" (ngModelChange)="slugEdited = true" placeholder="hindalco-packaging" /></div>
+              </div>
+              <div class="field"><label>External ID (CRM / automation key, optional)</label><input class="inp mono" [(ngModel)]="newExternalId" placeholder="e.g. sf_001_hindalco" /></div>
+              <div class="callout" style="font-size:11.5px; padding:7px 10px">
+                <span>ID preview: <code class="mono">org_01j…</code> · slug <code class="mono">{{ previewSlug() }}</code></span>
+              </div>
+            } @else {
+              <div class="field"><label>Verified email domain</label><input class="inp" [(ngModel)]="newDomain" placeholder="e.g. hindalco.com" /></div>
+            }
             <div class="grid-2" style="gap:10px">
               <div class="field"><label>Type</label>
                 <select class="sel" [(ngModel)]="newType">
@@ -339,8 +352,10 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
               </div>
             </div>
           </div>
-          <div class="modal-foot" style="justify-content:space-between">
-            <button type="button" class="btn btn-sm" (click)="copyNewOrgApi()">Copy API request</button>
+          <div class="modal-foot" [style.justify-content]="store.isFull() ? 'space-between' : 'flex-end'">
+            @if (store.isFull()) {
+              <button type="button" class="btn btn-sm" (click)="copyNewOrgApi()">Copy API request</button>
+            }
             <div style="display:flex; gap:8px">
               <button class="btn" (click)="showNew.set(false)">Cancel</button>
               <button class="btn btn-primary" [disabled]="!newName.trim() || !newDomain.trim()" (click)="submitNew()">Create workspace</button>

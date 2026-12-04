@@ -33,9 +33,9 @@ const RELEASE_KEY = 'echo_admin_release';
 export type ReleaseMode = 'mvp' | 'full';
 
 /** Routes shipped in the MVP release; everything else needs Full. */
-const MVP_ROUTES = new Set(['/overview', '/orgs', '/users', '/plans', '/approvals', '/audit', '/staff']);
+const MVP_ROUTES = new Set(['/overview', '/orgs', '/users', '/plans', '/staff']);
 /** Org-detail tabs shipped in the MVP release. */
-const MVP_ORG_TABS = new Set(['overview', 'users', 'credits', 'agents', 'sessions']);
+const MVP_ORG_TABS = new Set(['overview', 'users', 'credits']);
 
 /** Permission needed to see each top-level route (nav, Ctrl+K and URL). */
 const ROUTE_PERMS: Record<string, AdminPermission> = {
@@ -223,7 +223,11 @@ export class MockStoreService {
   setReleaseMode(mode: ReleaseMode): void {
     this.releaseMode.set(mode);
     localStorage.setItem(RELEASE_KEY, mode);
-    this.notify(mode === 'mvp' ? 'MVP release: advanced modules hidden' : 'Full release: all modules on');
+    this.notify(mode === 'mvp' ? 'MVP release: core onboarding & org/user ops only' : 'Full release: all advanced modules on');
+  }
+
+  isFull(): boolean {
+    return this.releaseMode() === 'full';
   }
 
   /** A route is visible only if the release ships it and the staff role may see it. */
@@ -803,9 +807,9 @@ export class MockStoreService {
   }
 
   // --- Change requests (super admin = final confirmation) ---
-  /** Applies now for a super admin; otherwise queues the change for super admin sign-off. */
+  /** Applies now for a super admin (or in MVP where Approvals is hidden); otherwise queues for sign-off. */
   private submitChange(kind: ChangeKind, orgId: string, summary: string, diff: ApprovalItem['diff'], payload: Record<string, unknown>, reason: string): 'applied' | 'queued' {
-    if (this.isSuperAdmin()) {
+    if (this.isSuperAdmin() || !this.isFull()) {
       this.applyChange(kind, orgId, payload, reason);
       return 'applied';
     }

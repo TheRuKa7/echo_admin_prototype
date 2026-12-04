@@ -25,17 +25,19 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           </div>
           <p>{{ o.name }} · {{ o.domains.join(', ') }}</p>
         </div>
-        <div class="head-actions">
-          <button
-            type="button"
-            class="btn btn-sm"
-            (click)="store.togglePinOrg(o.id)"
-            [title]="store.isPinnedOrg(o.id) ? 'Unpin from sidebar & palette' : 'Pin to sidebar & palette'"
-          >{{ store.isPinnedOrg(o.id) ? '★ Pinned' : '☆ Pin' }}</button>
-          @if (store.can('sessions.start') && o.status !== 'closed') {
-            <button class="btn btn-primary" title="Opens this org's Echo portal in a timed, audited support session" (click)="openSessionModal()">Log in to customer portal ↗</button>
-          }
-        </div>
+        @if (store.isFull()) {
+          <div class="head-actions">
+            <button
+              type="button"
+              class="btn btn-sm"
+              (click)="store.togglePinOrg(o.id)"
+              [title]="store.isPinnedOrg(o.id) ? 'Unpin from sidebar & palette' : 'Pin to sidebar & palette'"
+            >{{ store.isPinnedOrg(o.id) ? '★ Pinned' : '☆ Pin' }}</button>
+            @if (store.can('sessions.start') && o.status !== 'closed') {
+              <button class="btn btn-primary" title="Opens this org's Echo portal in a timed, audited support session" (click)="openSessionModal()">Log in to customer portal ↗</button>
+            }
+          </div>
+        }
       </div>
 
       <div class="tabs">
@@ -67,29 +69,34 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             <div class="kpi-val">{{ store.orgSeatsUsed(o) }} / {{ store.orgSeatLimit(o) ?? '∞' }}</div>
             <div class="kpi-sub">{{ orgAgents().length }} agents · SSO: {{ o.ssoMode }}</div>
           </div>
-          @let roi = store.orgRoi(o.id);
-          <div class="kpi">
-            <div class="kpi-label">Workspace ROI</div>
-            <div class="kpi-val" [style.color]="roi.roiPct !== null && roi.roiPct < 0 ? 'var(--red)' : 'var(--green)'">
-              {{ roi.roiPct === null ? '—' : (roi.roiPct >= 0 ? '+' : '') + roi.roiPct + '%' }}
+          @if (store.isFull()) {
+            @let roi = store.orgRoi(o.id);
+            <div class="kpi">
+              <div class="kpi-label">Workspace ROI</div>
+              <div class="kpi-val" [style.color]="roi.roiPct !== null && roi.roiPct < 0 ? 'var(--red)' : 'var(--green)'">
+                {{ roi.roiPct === null ? '—' : (roi.roiPct >= 0 ? '+' : '') + roi.roiPct + '%' }}
+              </div>
+              <div class="kpi-sub">Margin {{ store.fmtInr(roi.margin) }} ({{ roi.marginPct === null ? '—' : roi.marginPct + '%' }})</div>
             </div>
-            <div class="kpi-sub">Margin {{ store.fmtInr(roi.margin) }} ({{ roi.marginPct === null ? '—' : roi.marginPct + '%' }})</div>
-          </div>
+          }
         </div>
 
-        <div class="card card-pad" style="margin-bottom:14px">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px">
-            <h3 style="margin:0; font-size:14px">Unit Economics & Cost Breakdown</h3>
-            <span class="muted" style="font-size:12px">Rev {{ store.fmtInr(roi.revenue) }} − Total Cost {{ store.fmtInr(roi.cost) }} = <b>{{ store.fmtInr(roi.margin) }}</b></span>
+        @if (store.isFull()) {
+          @let roi2 = store.orgRoi(o.id);
+          <div class="card card-pad" style="margin-bottom:14px">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px">
+              <h3 style="margin:0; font-size:14px">Unit Economics & Cost Breakdown</h3>
+              <span class="muted" style="font-size:12px">Rev {{ store.fmtInr(roi2.revenue) }} − Total Cost {{ store.fmtInr(roi2.cost) }} = <b>{{ store.fmtInr(roi2.margin) }}</b></span>
+            </div>
+            <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:12px">
+              <span>Telecom: <b class="mono">{{ store.fmtInr(roi2.telecom) }}</b></span>
+              <span>STT: <b class="mono">{{ store.fmtInr(roi2.stt) }}</b></span>
+              <span>LLM: <b class="mono">{{ store.fmtInr(roi2.llm) }}</b></span>
+              <span>TTS: <b class="mono">{{ store.fmtInr(roi2.tts) }}</b></span>
+              <span>Exempt QA/Internal: <b class="mono">{{ store.fmtInr(roi2.exemptCost) }}</b></span>
+            </div>
           </div>
-          <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:12px">
-            <span>Telecom: <b class="mono">{{ store.fmtInr(roi.telecom) }}</b></span>
-            <span>STT: <b class="mono">{{ store.fmtInr(roi.stt) }}</b></span>
-            <span>LLM: <b class="mono">{{ store.fmtInr(roi.llm) }}</b></span>
-            <span>TTS: <b class="mono">{{ store.fmtInr(roi.tts) }}</b></span>
-            <span>Exempt QA/Internal: <b class="mono">{{ store.fmtInr(roi.exemptCost) }}</b></span>
-          </div>
-        </div>
+        }
 
         <div class="card card-pad" style="margin-bottom:14px; display:grid; gap:12px">
           <div style="display:flex; justify-content:space-between; align-items:center">
@@ -120,7 +127,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             </div>
             <div class="field"><label>Domains (comma separated)</label><input class="inp" [(ngModel)]="editDomains" /></div>
             <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="editReason" placeholder="Why this change" /></div>
-            @if (!store.isSuperAdmin()) { <div class="callout"><span>Saving sends this change to a super admin for confirmation.</span></div> }
+            @if (store.isFull() && !store.isSuperAdmin()) { <div class="callout"><span>Saving sends this change to a super admin for confirmation.</span></div> }
             <div style="display:flex; gap:8px; justify-content:flex-end">
               <button class="btn" (click)="editing.set(false)">Cancel</button>
               <button class="btn btn-primary" [disabled]="!editReason.trim()" (click)="saveOrgSettings(o)">Save</button>
@@ -244,10 +251,17 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             <div class="kpi-sub">{{ store.planName(o.planId) }} · Auto top-up: {{ o.autoTopUp ? 'On' : 'Off' }}</div>
           </div>
           <div class="kpi">
+            <div class="kpi-label">Seats</div>
+            <div class="kpi-val">{{ store.orgSeatsUsed(o) }} / {{ store.orgSeatLimit(o) ?? '∞' }}</div>
+            <div class="kpi-sub">Active &amp; pending members</div>
+          </div>
+          @if (store.isFull()) {
+          <div class="kpi">
             <div class="kpi-label">Exempt usage cost</div>
             <div class="kpi-val">{{ store.fmtNum(orgExemptTotal().mins) }}m</div>
             <div class="kpi-sub">0 billed · Cost {{ store.fmtInr(orgExemptTotal().cost) }}</div>
           </div>
+          }
         </div>
 
         @if (store.can('orgs.write')) {
@@ -257,7 +271,8 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           </div>
         }
 
-        <!-- Seats, Enterprise Features & Add-ons -->
+        <!-- Seats, Enterprise Features & Add-ons (Full release) -->
+        @if (store.isFull()) {
         <div class="card card-pad" style="margin-bottom:14px; display:grid; gap:12px">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">
             <div>
@@ -319,6 +334,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             </div>
           </div>
         </div>
+        }
 
         <!-- Credit Lots (FIFO Expiring Pools) -->
         <div class="card" style="margin-bottom:14px">
@@ -356,7 +372,8 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           </div>
         </div>
 
-        <!-- Ledger -->
+        <!-- Ledger (Full release) -->
+        @if (store.isFull()) {
         <div class="card">
           <div class="card-head">
             <h3>Credits Ledger</h3>
@@ -383,6 +400,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           </div>
           <app-pager [total]="orgLedger().length" [page]="ledPage()" [pageSize]="15" (pageChange)="ledPage.set($event)" />
         </div>
+        }
       }
 
       <!-- TAB 4: BILLING -->
@@ -624,12 +642,12 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           <div class="modal" (click)="$event.stopPropagation()">
             <div class="modal-head"><h3>{{ lifecycleLabel() }} {{ o.id }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
             <div class="modal-body">
-              @if (!store.isSuperAdmin()) { <div class="callout"><span>This goes to a super admin for final confirmation.</span></div> }
+              @if (store.isFull() && !store.isSuperAdmin()) { <div class="callout"><span>This goes to a super admin for final confirmation.</span></div> }
               <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" /></div>
             </div>
             <div class="modal-foot">
               <button class="btn" (click)="modal.set(null)">Cancel</button>
-              <button class="btn" [class.btn-danger]="mTargetStatus !== 'active'" [class.btn-primary]="mTargetStatus === 'active'" [disabled]="!mReason.trim()" (click)="submitLifecycle(o.id)">{{ store.isSuperAdmin() ? lifecycleLabel() : 'Send for approval' }}</button>
+              <button class="btn" [class.btn-danger]="mTargetStatus !== 'active'" [class.btn-primary]="mTargetStatus === 'active'" [disabled]="!mReason.trim()" (click)="submitLifecycle(o.id)">{{ (store.isSuperAdmin() || !store.isFull()) ? lifecycleLabel() : 'Send for approval' }}</button>
             </div>
           </div>
         </div>
@@ -656,7 +674,9 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
                     @for (r of customerRoles; track r) { <option [value]="r">{{ customerRoleLabels[r] }}</option> }
                   </select>
                 </div>
-                <div class="field"><label>External ID (optional)</label><input class="inp mono" [(ngModel)]="uExternalId" placeholder="crm_usr_901" /></div>
+                @if (store.isFull()) {
+                  <div class="field"><label>External ID (optional)</label><input class="inp mono" [(ngModel)]="uExternalId" placeholder="crm_usr_901" /></div>
+                }
               </div>
               <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="mReason" placeholder="e.g. Onboarding logistics ops lead" /></div>
             </div>
@@ -666,7 +686,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
                 class="btn btn-primary"
                 [disabled]="!uEmail.trim() || !uName.trim() || !mReason.trim() || (sLimit !== null && sUsed >= sLimit)"
                 (click)="submitAddUser(o.id)"
-              >{{ store.isSuperAdmin() ? 'Add user' : 'Send to Approvals' }}</button>
+              >{{ (store.isSuperAdmin() || !store.isFull()) ? 'Add user' : 'Send to Approvals' }}</button>
             </div>
           </div>
         </div>

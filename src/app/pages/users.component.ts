@@ -23,17 +23,22 @@ interface UserRow {
       <div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
           <h1>Users</h1>
-          <span class="scale-badge">Indexed: {{ store.fmtNum(store.indexStats.totalUsers) }} users · ~{{ store.indexStats.queryLatencyMs }}ms</span>
+          @if (store.isFull()) {
+            <span class="scale-badge">Indexed: {{ store.fmtNum(store.indexStats.totalUsers) }} users · ~{{ store.indexStats.queryLatencyMs }}ms</span>
+          }
         </div>
-        <p>{{ rows().length }} interactive memberships across internal and customer orgs.</p>
+        <p>{{ rows().length }} memberships across internal and customer orgs.</p>
       </div>
-      <div class="head-actions">
-        <button class="btn" (click)="exportCsv(filtered(), 'echo_admin_users_filtered.csv')">Export CSV</button>
-      </div>
+      @if (store.isFull()) {
+        <div class="head-actions">
+          <button class="btn" (click)="exportCsv(filtered(), 'echo_admin_users_filtered.csv')">Export CSV</button>
+        </div>
+      }
     </div>
 
     <app-filter-bar
       allLabel="Views: All ({{ rows().length }})"
+      [showViews]="store.isFull()"
       [views]="userViews()"
       [activeViewId]="activeViewId()"
       [query]="q()"
@@ -99,14 +104,19 @@ interface UserRow {
         <table class="tbl">
           <thead>
             <tr>
-              <th style="width:32px"><input type="checkbox" [checked]="allPagedSelected()" (change)="toggleAllPaged()" title="Select page rows" /></th>
-              <th>User ID</th><th>Email</th><th>Org ID</th><th>Org type</th><th>Plan status</th><th>Role</th><th>Status</th><th></th>
+              @if (store.isFull()) {
+                <th style="width:32px"><input type="checkbox" [checked]="allPagedSelected()" (change)="toggleAllPaged()" title="Select page rows" /></th>
+              }
+              <th>User ID</th><th>Email</th><th>Org ID</th><th>Org type</th><th>Plan status</th><th>Role</th><th>Status</th>
+              @if (store.isFull()) { <th></th> }
             </tr>
           </thead>
           <tbody>
             @for (r of paged(); track r.u.id) {
-              <tr [class.row-sel]="isSelected(r.u.id)">
-                <td><input type="checkbox" [checked]="isSelected(r.u.id)" (change)="toggleOne(r.u.id)" /></td>
+              <tr [class.row-sel]="store.isFull() && isSelected(r.u.id)">
+                @if (store.isFull()) {
+                  <td><input type="checkbox" [checked]="isSelected(r.u.id)" (change)="toggleOne(r.u.id)" /></td>
+                }
                 <td><a class="mono" [routerLink]="['/users', r.u.id]">{{ r.u.id }}</a></td>
                 <td class="mono">
                   {{ store.maskEmail(r.u.email) }}
@@ -119,10 +129,12 @@ interface UserRow {
                 <td>
                   <span class="st"><span class="dot" [class.dot-green]="r.status === 'active'" [class.dot-amber]="r.status === 'pending'" [class.dot-red]="r.status === 'inactive'"></span>{{ statusLabel(r.status) }}</span>
                 </td>
-                <td class="r"><button type="button" class="btn btn-sm" (click)="peekUser.set(r.u)">Peek</button></td>
+                @if (store.isFull()) {
+                  <td class="r"><button type="button" class="btn btn-sm" (click)="peekUser.set(r.u)">Peek</button></td>
+                }
               </tr>
             } @empty {
-              <tr><td colspan="9"><div class="empty">No users match these filters.</div></td></tr>
+              <tr><td [attr.colspan]="store.isFull() ? 9 : 7"><div class="empty">No users match these filters.</div></td></tr>
             }
           </tbody>
         </table>
@@ -130,7 +142,7 @@ interface UserRow {
       <app-pager [total]="filtered().length" [page]="page()" [pageSize]="pageSize()" (pageChange)="page.set($event)" (pageSizeChange)="pageSize.set($event)" />
     </div>
 
-    @if (selectedCount() > 0) {
+    @if (store.isFull() && selectedCount() > 0) {
       <div class="bulk-bar">
         <span><b>{{ selectedCount() }}</b> user membership{{ selectedCount() === 1 ? '' : 's' }} selected</span>
         <div style="display:flex; gap:8px; flex-wrap:wrap">
@@ -146,7 +158,7 @@ interface UserRow {
       </div>
     }
 
-    @if (peekUser(); as pu) {
+    @if (store.isFull() && peekUser(); as pu) {
       <div class="drawer-backdrop" (click)="peekUser.set(null)">
         <aside class="drawer" (click)="$event.stopPropagation()">
           <div class="drawer-head">
