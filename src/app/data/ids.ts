@@ -30,6 +30,40 @@ export function newId(prefix: TypedIdPrefix): string {
   return `${prefix}_${ulid().toLowerCase()}`;
 }
 
+/** Generates a unique 6-digit numeric Org ID (100000-999999) via CSPRNG. */
+export function newOrgId(existingIds: Iterable<string> = []): string {
+  const existing = new Set(existingIds);
+  const buf = new Uint32Array(1);
+  for (let i = 0; i < 1000; i++) {
+    let r: number;
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(buf);
+      r = buf[0];
+    } else {
+      r = Math.floor(Math.random() * 0x100000000);
+    }
+    const cand = String(100000 + (r % 900000));
+    if (!existing.has(cand)) return cand;
+  }
+  for (let n = 100000; n <= 999999; n++) {
+    const cand = String(n);
+    if (!existing.has(cand)) return cand;
+  }
+  return String(Date.now()).slice(-6);
+}
+
+/** Generates a 9-digit User ID = 6-digit org ID + next unique 3-digit suffix (001-999). */
+export function newUserId(orgId: string, existingIds: Iterable<string> = []): string {
+  const existing = new Set(existingIds);
+  const digits = orgId.replace(/\D/g, '');
+  const prefix = (digits || '100000').padStart(6, '0').slice(-6);
+  for (let seq = 1; seq <= 999; seq++) {
+    const cand = `${prefix}${String(seq).padStart(3, '0')}`;
+    if (!existing.has(cand)) return cand;
+  }
+  return `${prefix}${String(Date.now() % 1000).padStart(3, '0')}`;
+}
+
 /** Converts an organization display name into a URL/API-safe kebab slug (max 40 chars). */
 export function slugify(name: string): string {
   return name

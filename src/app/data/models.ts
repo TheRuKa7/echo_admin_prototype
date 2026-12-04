@@ -276,12 +276,19 @@ export interface SupportSession {
   testCallsRun: number;
 }
 
+export type EnginePreset = 'balanced' | 'high_intelligence' | 'cost_saver' | 'custom';
+
 export interface OrgAgent {
   id: string;
   orgId: string;
   name: string;
   template: string;
   engine: string;
+  /** Echo engine preset on agent_definitions (absent = balanced = Gemini Live STS). */
+  preset: EnginePreset;
+  /** Month-to-date calls / connected minutes for this agent (from calls.duration_seconds). */
+  callsMtd: number;
+  minutesMtd: number;
   status: 'published' | 'draft';
   createdByStaff?: string;
   updatedAt: string;

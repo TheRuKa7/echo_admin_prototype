@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CustomerRole, CustomerUser, OnExpiryAction, Org, RetentionPolicy } from '../data/models';
 import { MockStoreService } from '../data/mock-store.service';
-import { CUSTOMER_ROLE_LABELS, addDaysIso } from '../data/seed';
+import { ANALYSIS_INR_PER_CALL, CUSTOMER_ROLE_LABELS, ENGINE_PRESET_LABELS, ENGINE_RATE_INR_PER_MIN, TELCO_RATE_INR_PER_MIN, addDaysIso } from '../data/seed';
 import { PagerComponent } from '../shared/pager.component';
 
 type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agents' | 'sessions';
@@ -500,13 +500,18 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         <div class="card">
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>Agent ID</th><th>Name</th><th>Engine</th><th>Status</th><th>Updated</th><th class="r"></th></tr></thead>
+              <thead><tr><th>Agent ID</th><th>Name</th><th>Engine</th><th class="r">Calls (MTD)</th><th class="r">Minutes</th><th class="r">Est. cost</th><th class="r">₹/min</th><th>Status</th><th>Updated</th><th class="r"></th></tr></thead>
               <tbody>
                 @for (ag of orgAgents(); track ag.id) {
                   <tr>
                     <td class="mono">{{ ag.id }}</td>
                     <td><b>{{ ag.name }}</b> @if (ag.createdByStaff) { <span class="pill pill-indigo">Staff</span> }</td>
-                    <td class="sec">{{ ag.engine }}</td>
+                    <td><span class="pill">{{ presetLabels[ag.preset] }}</span><div class="sec" style="font-size:11.5px">{{ ag.engine }}</div></td>
+                    @let c = store.agentCost(ag);
+                    <td class="r">{{ store.fmtNum(ag.callsMtd) }}</td>
+                    <td class="r">{{ store.fmtNum(ag.minutesMtd) }}</td>
+                    <td class="r" [title]="'Telco ' + store.fmtInr(c.telco) + ' · Engine ' + store.fmtInr(c.engine) + ' · Analysis ' + store.fmtInr(c.analysis)"><b>{{ store.fmtInr(c.total) }}</b></td>
+                    <td class="r mono">{{ c.perMin ? '₹' + c.perMin.toFixed(2) : '—' }}</td>
                     <td><span class="st"><span class="dot" [class.dot-green]="ag.status === 'published'"></span>{{ ag.status }}</span></td>
                     <td class="mono muted">{{ ag.updatedAt }}</td>
                     <td class="r">
@@ -516,11 +521,26 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
                     </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="6"><div class="empty">No agents yet.</div></td></tr>
+                  <tr><td colspan="10"><div class="empty">No agents yet.</div></td></tr>
                 }
               </tbody>
+              @if (orgAgents().length) {
+                <tfoot><tr>
+                  <td colspan="3"><b>Total</b></td>
+                  <td class="r"><b>{{ store.fmtNum(agentTotals().calls) }}</b></td>
+                  <td class="r"><b>{{ store.fmtNum(agentTotals().minutes) }}</b></td>
+                  <td class="r"><b>{{ store.fmtInr(agentTotals().cost) }}</b></td>
+                  <td class="r mono">{{ agentTotals().minutes ? '₹' + (agentTotals().cost / agentTotals().minutes).toFixed(2) : '—' }}</td>
+                  <td colspan="3"></td>
+                </tr></tfoot>
+              }
             </table>
           </div>
+        </div>
+        <div class="muted" style="font-size:11.5px; margin-top:8px">
+          Estimated: minutes × (telco ₹{{ telcoRate }} + engine rate for the agent's current preset) + ₹{{ analysisRate }} post-call analysis per call.
+          Engine rates: Balanced ₹{{ engineRates.balanced }} · High intelligence ₹{{ engineRates.high_intelligence }} · Cost saver ₹{{ engineRates.cost_saver }} · Custom ₹{{ engineRates.custom }} per min.
+          Echo does not yet store the engine or token usage per call, so a preset change re-prices past calls.
         </div>
       }
 
@@ -799,6 +819,16 @@ export class OrgDetailComponent {
   });
   readonly orgMonthly = computed(() => this.store.state().monthlyUsage.filter((m) => m.orgId === this.orgId()));
   readonly orgAgents = computed(() => this.store.state().agents.filter((a) => a.orgId === this.orgId()));
+  readonly presetLabels = ENGINE_PRESET_LABELS;
+  readonly engineRates = ENGINE_RATE_INR_PER_MIN;
+  readonly telcoRate = TELCO_RATE_INR_PER_MIN;
+  readonly analysisRate = ANALYSIS_INR_PER_CALL;
+  readonly agentTotals = computed(() =>
+    this.orgAgents().reduce(
+      (t, a) => ({ calls: t.calls + a.callsMtd, minutes: t.minutes + a.minutesMtd, cost: t.cost + this.store.agentCost(a).total }),
+      { calls: 0, minutes: 0, cost: 0 }
+    )
+  );
   readonly orgAudit = computed(() => this.store.state().audit.filter((a) => a.orgId === this.orgId()));
   readonly orgExemptTotal = computed(() =>
     this.orgLedger()

@@ -1,5 +1,6 @@
 import { Injectable, computed, effect, signal } from '@angular/core';
 import {
+  OrgAgent,
   Addon,
   AdminPermission,
   ApprovalItem,
@@ -23,10 +24,10 @@ import {
   StaffMember,
   SupportSession,
 } from './models';
-import { CUSTOMER_ROLE_LABELS, FEATURE_LABELS, INDEX_STATS, ROLE_LABELS, ROLE_PERMISSIONS, SEED_ADDONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
-import { isValidDomain, isValidEmail, newId, normalizeDomain, normalizeEmail, slugify, ulid } from './ids';
+import { ANALYSIS_INR_PER_CALL, CUSTOMER_ROLE_LABELS, ENGINE_RATE_INR_PER_MIN, TELCO_RATE_INR_PER_MIN, FEATURE_LABELS, INDEX_STATS, ROLE_LABELS, ROLE_PERMISSIONS, SEED_ADDONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
+import { isValidDomain, isValidEmail, newId, newOrgId, newUserId, normalizeDomain, normalizeEmail, slugify, ulid } from './ids';
 
-const STORAGE_KEY = 'echo_admin_v6';
+const STORAGE_KEY = 'echo_admin_v8';
 const SSO_KEY = 'echo_admin_sso_staff';
 const RELEASE_KEY = 'echo_admin_release';
 
@@ -411,7 +412,7 @@ export class MockStoreService {
       return null;
     }
     const plan = this.state().plans.find((p) => p.id === input.planId) || this.state().plans[0];
-    const id = newId('org');
+    const id = newOrgId(this.state().orgs.map((o) => o.id));
     const status: OrgStatus = input.type === 'trial' ? 'trial' : 'active';
     const validUntil = input.type === 'internal'
       ? null
@@ -992,7 +993,7 @@ export class MockStoreService {
 
   private applyUserAdd(orgId: string, p: { email: string; name: string; role: CustomerRole; externalId?: string }, reason: string): void {
     const newUser: CustomerUser = {
-      id: newId('usr'),
+      id: newUserId(orgId, this.state().users.map((u) => u.id)),
       externalId: p.externalId,
       name: p.name,
       email: p.email,
@@ -1056,6 +1057,15 @@ export class MockStoreService {
     this.submitChange('plan_assign', orgId, `Assign ${planId} to ${orgId}`,
       [{ field: 'Plan', from: o?.planId || '', to: planId }, { field: 'Effective', from: '', to: effective === 'now' ? 'Immediately' : 'Next cycle' }, { field: 'Access valid until', from: o?.accessValidUntil || 'Perpetual', to: accessValidUntil || 'Plan default' }],
       { planId, effective, accessValidUntil }, reason);
+  }
+
+  /** Estimated month-to-date cost of an agent: telco + engine per minute + analysis per call. */
+  agentCost(a: OrgAgent): { telco: number; engine: number; analysis: number; total: number; perMin: number } {
+    const telco = a.minutesMtd * TELCO_RATE_INR_PER_MIN;
+    const engine = a.minutesMtd * ENGINE_RATE_INR_PER_MIN[a.preset];
+    const analysis = a.callsMtd * ANALYSIS_INR_PER_CALL;
+    const total = telco + engine + analysis;
+    return { telco, engine, analysis, total, perMin: a.minutesMtd ? total / a.minutesMtd : 0 };
   }
 
   /** Starts a timed support session and opens the customer's Echo portal (agents by default). */
@@ -1189,7 +1199,10 @@ export class MockStoreService {
       orgId,
       name: name.trim(),
       template,
-      engine: 'Cascade Balance (Sarvam v3)',
+      engine: 'Balanced: Gemini Live (STS)',
+      preset: 'balanced' as const,
+      callsMtd: 0,
+      minutesMtd: 0,
       status: 'draft' as const,
       createdByStaff: me.email,
       updatedAt: new Date().toISOString().slice(0, 10),

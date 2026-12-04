@@ -50,12 +50,12 @@
 
 Designed around `INDEX_STATS = { totalOrgs: 128_450, totalUsers: 2_840_920, auditEvents30d: 18_420_000, queryLatencyMs: 4 }`:
 
-| Concern | Production Backend Contract | Prototype Implementation (`echo_admin_v6`) |
+| Concern | Production Backend Contract | Prototype Implementation (`echo_admin_v8`) |
 | :--- | :--- | :--- |
 | **Directory Listing** | PostgreSQL **keyset cursor pagination** `(sort_key, id) > (:cursor)` — never `OFFSET` on 2.8M rows | `PagerComponent` renders `Showing X–Y of N matches` + `cursor: cur_XXXXXX` + `« First` / `‹ Prev` / `Next ›` (`15/25/50` rows) |
 | **Compact Filtering & Responsive UI** | Parameterized SQL + trigram/OpenSearch tokens (`tier:`, `mfa:`, `role:`, `domain:`) | `FilterBarComponent` (`Views ▾`, Search, `Filters (N)` popover / `<= 640px` bottom sheet, Sort, removable chips) across `#/orgs`, `#/users`, `#/audit`; `<= 1024px` off-canvas sidebar; `<= 768px` 2-col KPI & sticky first column |
 | **Fast Re-entry & Peek** | Per-staff persisted pins, recent ring-buffer, single-org/user hydration | Sidebar **★ Pinned Orgs** + **Recent**, `#/orgs/:id` header `★ Pinned / ☆ Pin`, `⌘K` (`o:`, `u:`, `>`), Slide-over `Peek` drawers on Orgs & Users |
-| **Automation & Standard IDs** | Stripe-style typed Crockford ULIDs (`org_01...`, `usr_01...`), kebab `slug`, idempotent `externalId` | `src/app/data/ids.ts` (`ulid()`, `newId()`, `slugify()`, `normalizeEmail()`, `normalizeDomain()`) + `"Copy API request"` (`POST /api/admin/orgs`) |
+| **Automation & Standard IDs** | 6-digit numeric `org_id` (`100000`–`999999`), 9-digit numeric `user_id` (`<6-digit org_id><3-digit seq>`), kebab `slug`, idempotent `externalId`; typed ULIDs for internal logs/lots/approvals | `src/app/data/ids.ts` (`newOrgId()`, `newUserId()`, `ulid()`, `newId()`, `slugify()`, `normalizeEmail()`, `normalizeDomain()`) + `"Copy API request"` (`POST /api/admin/orgs`) |
 | **ROI & Unit Economics** | Aggregated monthly revenue vs. `(telecom + stt + llm + tts + exempt)` | `orgRoi(id, months)` & `portfolioRoi(months)`: `margin = revenue - cost`, `roiPct = cost ? margin / cost * 100 : null`; shown on `#/overview`, `Org -> Overview`, `#/orgs` Peek & sort, and `#/billing` |
 | **Seats, Features & Add-ons** | Plan `seatLimit` (`null` = unlimited) + 8 `PlanFeature` flags + org `addonIds` / `seatLimitOverride` | `PlansComponent` editor + `Add-ons Catalog`; `Org -> Plan & credits` Seats/Features card (`setOrgAddons`, `setSeatOverride`, Change Requests) |
 | **Add / Remove Users** | Seat-cap enforcement & last active `org_admin` protection | `addUserToOrg()` (`POST /api/admin/orgs/:id/users`: valid email, dedupe, idempotent `externalId`, hard seat check, external-domain warning) & `removeUserFromOrg()` (`DELETE /api/admin/orgs/:id/users/:userId`: last-admin guard) |
@@ -65,14 +65,14 @@ Designed around `INDEX_STATS = { totalOrgs: 128_450, totalUsers: 2_840_920, audi
 
 ## 4. Complete Domain & Data Model
 
-All collections live in `src/app/data/models.ts` and are seeded in `src/app/data/seed.ts` (**100 orgs** = 5 core + 95 enterprise orgs; **305 user memberships** = 20 core + 285 generated memberships; persisted under `localStorage['echo_admin_v6']`):
+All collections live in `src/app/data/models.ts` and are seeded in `src/app/data/seed.ts` (**100 orgs** = 5 core + 95 enterprise orgs; **305 user memberships** = 20 core + 285 generated memberships; persisted under `localStorage['echo_admin_v8']`):
 
 | Entity | Key Fields | Purpose / Constraints |
 | :--- | :--- | :--- |
-| **`Org`** | `id`, `name`, `slug`, `externalId`, `domains[]`, `type`, `status`, `ssoMode`, `planId`, `addonIds[]`, `seatLimitOverride`, `accountOwnerStaffId`, `accessValidUntil`, `onExpiryAction`, `calls7d`, `failureRate7d` | Core orgs (`org_moglix`, `org_pi` with `addon_pii_redaction`, `org_cognilix`, `org_acme`, `org_zenith`) + 95 enterprise orgs; new orgs use typed ULIDs + `externalId` idempotency. |
+| **`Org`** | `id`, `name`, `slug`, `externalId`, `domains[]`, `type`, `status`, `ssoMode`, `planId`, `addonIds[]`, `seatLimitOverride`, `accountOwnerStaffId`, `accessValidUntil`, `onExpiryAction`, `calls7d`, `failureRate7d` | Core orgs (`100001` Moglix, `100002` PI Industries with `addon_pii_redaction`, `100003` Cognilix Internal, `100004` Acme Logistics, `100005` Zenith Pharma) + 95 enterprise orgs (`100006`–`100100`); new orgs use CSPRNG 6-digit numeric IDs (`newOrgId()`) + `externalId` idempotency. |
 | **`Plan` & `Addon`** | `id`, `billing`, `termMonths`, `defaultTenureDays`, `includedMinutes`, `priceInr`, `seatLimit`, `features[]` / `Addon`: `id`, `feature?`, `extraSeats?`, `priceInrMonthly` | Supports Monthly renewals, Fixed Subscriptions, `seatLimit`, 8 enterprise features (`pii_redaction`, `sso_enforced`, `audit_export`, `custom_retention`, `api_access`, `data_residency_in`, `priority_support`, `sandbox_env`), and attachable add-ons. |
 | **`CreditLot`** | `id`, `orgId`, `source`, `label`, `minutesTotal`, `minutesRemaining`, `grantedAt`, `expiresAt`, `status` | Live FIFO credit pools sorted earliest-expiry first; `store.minutesRemaining(o)` derives directly from live lots. |
-| **`CustomerUser`** | `id`, `externalId`, `name`, `email`, `orgId`, `role`, `scope`, `viewPii`, `active`, `mfaEnabled`, `invitePending`, `lastActive` | Multi-org support (`aarav.bose@partnerops.in` across `org_moglix` + `org_pi`), seat tracking, `/users/:id` detail page, and add/remove membership CRUD. |
+| **`CustomerUser`** | `id`, `externalId`, `name`, `email`, `orgId`, `role`, `scope`, `viewPii`, `active`, `mfaEnabled`, `invitePending`, `lastActive` | 9-digit numeric IDs (`<6-digit orgId><3-digit unique>`, e.g., `100001001`, `100004003`); multi-org support (`aarav.bose@partnerops.in` across `100001` + `100002`), seat tracking, `/users/:id` detail page, and add/remove membership CRUD. |
 | **`ApprovalItem`** | `id`, `orgId`, `kind`, `summary`, `diff[]`, `payload`, `reason`, `requesterStaffId`, `requesterEmail`, `priorApprovals[]`, `status`, `decidedByEmail` | Change Requests generated by non-super-admin staff mutations (`org_status`, `org_settings`, `org_access`, `org_addons`, `bulk_org_access`, `plan_assign`, `plan_save`, `user_role`, `user_status`, `user_add`, `user_remove`). |
 | **`SavedView` & `BulkJob`** | `id`, `scope` (`orgs`\|`users`), `name`, `query`, `chip` / `kind`, `targetCount`, `processedCount`, `status` | Hyperscale operator productivity views & asynchronous bulk action tracking. |
 | **`FeatureFlag`** | `key`, `enabled`, `targetMode` (`all`\|`segments`\|`orgs`), `targetSegments[]`, `targetOrgIds[]`, `excludeOrgIds[]`, `targetRoles[]`, `rolloutPct` | Dynamic segment rule evaluation + exclude allowlist + `estimateFlagReach()`. |
@@ -116,13 +116,13 @@ All source code lives in `C:\rushilProcess\PMProcesses\Products\echo-admin-proto
 | :--- | :--- |
 | `src/ds-tokens.css` & `src/styles.css` | Echo design tokens, emerald `#047857` / `#34d399` accent, Geist typography, `.drawer`, `.bulk-bar`, `.star-btn`, `.saved-bar`, `.seg-bar`, `.scale-badge` |
 | `src/app/release.guard.ts` & `src/app/app.routes.ts` | Hash routing (`withHashLocation()`) + `authGuard` + `releaseGuard` + `/users/:id` detail route (`UserDetailComponent`) |
-| `src/app/data/models.ts`, `ids.ts` & `seed.ts` | Typed ULIDs (`org_01...`, `usr_01...`), `PlanFeature`, `Addon`, `INDEX_STATS`, `FEATURE_LABELS`, `SEED_ADDONS`, `100` orgs, `305` users |
-| `src/app/data/mock-store.service.ts` | Signal store (`echo_admin_v6`), FIFO lots, `submitChange`/`decideApproval`, ROI calculators, seat/addon/user CRUD, Pinned/Recent/Bulk ops |
+| `src/app/data/models.ts`, `ids.ts` & `seed.ts` | 6-digit numeric Org IDs (`newOrgId`), 9-digit numeric User IDs (`newUserId`), typed ULIDs (`lot_`, `led_`, `apr_`, `aud_`), `PlanFeature`, `Addon`, `INDEX_STATS`, `FEATURE_LABELS`, `SEED_ADDONS`, `100` orgs, `305` users |
+| `src/app/data/mock-store.service.ts` | Signal store (`echo_admin_v8`), FIFO lots, `submitChange`/`decideApproval`, ROI calculators, seat/addon/user CRUD, Pinned/Recent/Bulk ops |
 | `src/app/shared/filter-bar.component.ts` & `pager.component.ts` | Compact `FilterBar` (Views/Search/Popover or mobile sheet/Sort/Chips) & keyset cursor pager (`cur_XXXXXX`) |
 | `src/app/shared/command-palette.component.ts` & `org-picker.component.ts` | Global `⌘K` quick jump (`★ Pinned`, `>` Actions, `o:`, `u:`, `/users/:id`) & typeahead `OrgPickerComponent` |
 | `src/app/layout/shell.component.ts` | Off-canvas hamburger sidebar (`<= 1024px`), `★ Pinned`/`Recent` nav, `STAFF` badge, `MVP`/`Full` toggle, signed-in pill, toasts |
 | `src/app/pages/login.component.ts` & `overview.component.ts` | `@cognilix.ai` Google SSO + MFA flow; Portfolio ROI + Top/Bottom ROI by Org + alerts & activity |
-| `src/app/pages/orgs.component.ts` & `org-detail.component.ts` | FilterBar, `Peek` drawer (with ROI/seats), ULID/`slug`/`externalId` modal + Copy API, tabbed workspace (ROI card, Add/Remove users, Seats & Add-ons card) |
+| `src/app/pages/orgs.component.ts` & `org-detail.component.ts` | FilterBar, `Peek` drawer (with ROI/seats), 6-digit Org ID/`slug`/`externalId` modal + Copy API, tabbed workspace (ROI card, Add/Remove users, Seats & Add-ons card) |
 | `src/app/pages/users.component.ts` & `user-detail.component.ts` | FilterBar + Bulk Remove/MFA/Reinvite bar + `Peek` multi-org drawer & `/users/:id` profile with Remove action |
 | `src/app/pages/plans.component.ts`, `billing.component.ts`, `approvals.component.ts` | Plan CRUD (`seatLimit` + `features` + `Add-ons Catalog`), Billing + ROI %, Change Requests queue (`user_add`, `user_remove`, `org_addons`) |
 | `src/app/pages/retention.component.ts`, `audit.component.ts`, `staff.component.ts`, `sessions...` | Retention + Legal Hold, Time-window & Category Audit Log (`18.42M` indexed) + CSV, Staff Roster, Timed Support Sessions |

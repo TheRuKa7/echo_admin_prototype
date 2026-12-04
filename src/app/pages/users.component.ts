@@ -53,7 +53,7 @@ interface UserRow {
     >
       <div class="field">
         <label>Org ID</label>
-        <input class="inp" [ngModel]="fOrg()" (ngModelChange)="fOrg.set($event); page.set(0)" placeholder="org_…" />
+        <input class="inp" [ngModel]="fOrg()" (ngModelChange)="fOrg.set($event); page.set(0)" placeholder="6-digit org ID (e.g. 100001)" />
       </div>
       <div class="field">
         <label>Org type</label>

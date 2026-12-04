@@ -40,7 +40,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
       [views]="orgViews()"
       [activeViewId]="activeViewId()"
       [query]="q()"
-      placeholder="Search org name, domain, ID, or tier:paid status:active…"
+      placeholder="Search org name, domain, 6-digit ID, or tier:paid status:active…"
       [activeFiltersCount]="filterChips().length"
       [chips]="filterChips()"
       (queryChange)="q.set($event); activeViewId.set(null); page.set(0)"
@@ -326,7 +326,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
               </div>
               <div class="field"><label>External ID (CRM / automation key, optional)</label><input class="inp mono" [(ngModel)]="newExternalId" placeholder="e.g. sf_001_hindalco" /></div>
               <div class="callout" style="font-size:11.5px; padding:7px 10px">
-                <span>ID preview: <code class="mono">org_01j…</code> · slug <code class="mono">{{ previewSlug() }}</code></span>
+                <span>ID preview: <code class="mono">6-digit numeric (e.g. 482910)</code> · slug <code class="mono">{{ previewSlug() }}</code></span>
               </div>
             } @else {
               <div class="field"><label>Verified email domain</label><input class="inp" [(ngModel)]="newDomain" placeholder="e.g. hindalco.com" /></div>

@@ -130,7 +130,7 @@ flowchart TB
 - **Slide-Over Quick-Peek Drawer & Bulk Bar:** Clicking `Peek` opens live tenure, `onExpiryAction`, FIFO `CreditLot` remaining pools, and ownership without losing table filters/cursor state; checking multiple rows activates the sticky floating **Bulk Action Bar** (`Extend access date`, `Export selected CSV`) respecting Change Request governance.
 
 ### 7.2 Cross-Org Users & Profile Detail (`#/users`, `#/users/:id`)
-- **Scale & Search:** Displays `Indexed: 2,840,920 users · ~4ms` across `320` seeded memberships (`usr_0001`–`usr_0399`).
+- **Scale & Search:** Displays `Indexed: 2,840,920 users · ~4ms` across `305` seeded memberships with 9-digit user IDs (`100001001`–`100100003`).
 - **Unified Search:** Combines Saved Views (`MFA Disabled`, `Org Admins`, `Invite Pending`), structured query bar (`mfa:off`, `role:org_admin`, `status:pending`, `tier:paid`, `domain:`), AND 7 per-column header filters (`User ID`, `Email`, `Org ID`, `Org type`, `Plan status`, `Role`, `Status`).
 - **Slide-Over User Inspector & Cross-Org Rescue:** Clicking `Peek` lists **all workspace memberships** sharing that email (e.g., `aarav.bose@partnerops.in` across `Moglix` + `PI Industries`), inline `Reset MFA` / `Send re-invite`, and `Open Full Profile ↗` (`/users/:id`). Multi-select Bulk Bar supports `Reset MFA`, `Send re-invite`, `Deactivate`, and `Export CSV`.
 
@@ -146,7 +146,7 @@ flowchart TB
 - **Per-Org & Portfolio ROI Model:** Derived from `MonthlyUsage`: `vendorCost = telecom + stt + llm + tts`, `totalCost = vendorCost + exemptCost`, `margin = revenue - totalCost`, `roiPct = totalCost > 0 ? margin / totalCost * 100 : null` (`—` when cost is zero). `Overview` shows **Portfolio ROI** (separating customer org margin from internal R&D cost) + period-selectable **Top 5 / Bottom 5 ROI by Org**; `Org -> Overview` displays full unit-economics cost breakdown; `#/billing` includes per-org ROI `%`.
 - **Plans: Seat Limits, Enterprise Features & Add-Ons:** Plans configure `seatLimit` (`null` = unlimited) and 8 `PlanFeature` flags (`pii_redaction`, `sso_enforced`, `audit_export`, `custom_retention`, `api_access`, `data_residency_in`, `priority_support`, `sandbox_env`). Workspaces can attach monthly **Add-ons** (`+10 User Seats`, `PII Redaction Pack`, `Enforced SSO`, etc.) or `seatLimitOverride` via `Org -> Plan & credits` (governed by `submitChange('org_addons', ...)` Change Requests).
 - **Add & Remove Users (`Org -> Users`, `#/users`, `/users/:id`):** Adding a user enforces valid normalized email, uniqueness per org, idempotent `externalId` dedupe, domain warning for external emails, and hard **Seat Limit** blocking (`orgSeatsUsed >= orgSeatLimit`). Removing a user blocks removing the last active `org_admin` (`"Assign another Org Admin first"`) and routes through Change Requests.
-- **Automation & Standard Identifiers (`src/app/data/ids.ts`):** All newly provisioned entities generate **typed lowercase ULIDs** (`org_01...`, `usr_01...`, `lot_01...`, `led_01...`, `apr_01...`, `aud_01...`), normalized kebab `slug`, and optional `externalId` idempotency keys, plus `"Copy API request"` in `+ New organization`.
+- **Automation & Standard Identifiers (`src/app/data/ids.ts`):** Newly provisioned organizations generate **6-digit numeric IDs** (`100000`–`999999` via CSPRNG `newOrgId()`, seeded as `100001`–`100100`) and newly provisioned customer users generate **9-digit numeric IDs** (`<6-digit orgId><3-digit unique>`, e.g. `100001001`, `100004003` via `newUserId()`). Internal operational entities (`lot_01...`, `led_01...`, `apr_01...`, `aud_01...`, `job_01...`, `sv_01...`, `pln_01...`) continue using typed lowercase ULIDs, alongside normalized kebab `slug`, optional `externalId` idempotency keys, and `"Copy API request"` in `+ New organization`.
 
 ---
 
@@ -156,7 +156,7 @@ flowchart TB
 - `Overview`, `Org -> Overview`, and `#/billing` accurately compute and render per-org and Portfolio ROI (`%` and INR margin).
 - Plans edit `seatLimit` + enterprise features; `Org -> Plan & credits` manages seat bars, add-ons, and overrides via Change Requests.
 - `Org -> Users` supports `+ Add user` (blocked at seat limit) and `Remove from org` (blocked on last active `org_admin`).
-- `+ New organization` generates typed ULID IDs (`org_01...`), validates domain/slug/`externalId`, and copies valid `POST /api/admin/orgs` JSON.
+- `+ New organization` generates 6-digit numeric org IDs (`100000`–`999999`), validates domain/slug/`externalId`, and copies valid `POST /api/admin/orgs` JSON.
 - `Orgs`, `Users`, and `Audit` share compact `FilterBarComponent`, and the full app adapts cleanly at `1280x720`, `768x1024`, and `390x844` with zero horizontal page overflow.
 
 ---

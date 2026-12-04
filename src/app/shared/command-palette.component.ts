@@ -16,7 +16,7 @@ import { MockStoreService } from '../data/mock-store.service';
               class="cmdk-inp"
               [ngModel]="q()"
               (ngModelChange)="q.set($event)"
-              placeholder="Jump to org, email, usr_ ID, or type o: / u: / > action…"
+              placeholder="Jump to org, email, 9-digit user ID, or type o: / u: / > action…"
               autofocus
             />
             <span class="pill" style="font-size:10.5px">ESC</span>
