@@ -94,7 +94,22 @@ const SCALE_COMPANIES = [
   'AMNS India', 'Welspun Pipes', 'Ratnamani Metals', 'Balkrishna Industries', 'MRF Commercial',
   'UPL Crop Care', 'SRF Chemicals', 'Deepak Nitrite', 'Navin Fluorine', 'Alkyl Amines',
   'Sun Pharma API', 'Dr Reddys SCM', 'Cipla Packaging', 'Lupin Procurement', 'Biocon Biologics',
+  'Bajaj Electricals', 'Crompton Greaves', 'V-Guard Supply', 'Havells Cables B2B', 'KEC International',
+  'Kalpataru Power', 'Thermax Cooling', 'Praj Industries', 'Triveni Turbine', 'ISGEC Heavy',
+  'BHEL Boiler Ops', 'BEML Defence', 'HAL Supply Chain', 'BEL Components', 'Mazagon Dock SCM',
+  'Container Corp CONCOR', 'Gateway Distriparks', 'Allcargo Logistics', 'TCI Freight', 'VRL Logistics',
+  'Mahindra Logistics', 'Gati Express B2B', 'Snowman ColdChain', 'Patel Integrated', 'Sical Maritime',
+  'Aarti Industries', 'Atul Chemical', 'Vinati Organics', 'Clean Science SCM', 'Galaxy Surfactants',
+  'Balaji Amines', 'Sudarshan Chemical', 'Tatva Chintan', 'Anupam Rasayan', 'Rossari Biotech',
 ];
+
+/** Production index scale metrics backing keyset cursors and search telemetry. */
+export const INDEX_STATS = {
+  totalOrgs: 128_450,
+  totalUsers: 2_840_920,
+  auditEvents30d: 18_420_000,
+  queryLatencyMs: 4,
+} as const;
 
 const FIRST_NAMES = ['Aarav', 'Vivaan', 'Aditya', 'Vihaan', 'Arjun', 'Reyansh', 'Ishaan', 'Shaurya', 'Ananya', 'Diya', 'Pari', 'Myra', 'Riya', 'Kavya', 'Saanvi', 'Meera'];
 const LAST_NAMES = ['Sharma', 'Patel', 'Reddy', 'Nair', 'Iyer', 'Kulkarni', 'Mehta', 'Gupta', 'Verma', 'Rao', 'Joshi', 'Banerjee', 'Deshmukh', 'Khanna', 'Bhatia', 'Agarwal'];
@@ -224,7 +239,7 @@ export function createSeedState(): AdminState {
     },
   ];
 
-  // Generate 60 additional customer/trial orgs for realistic enterprise pagination & filtering
+  // Generate 100 additional customer/trial orgs for realistic enterprise pagination & filtering
   const scaleOrgs: Org[] = SCALE_COMPANIES.map((name, idx) => {
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 14);
     const id = `org_${slug}_${idx + 6}`;
@@ -289,12 +304,12 @@ export function createSeedState(): AdminState {
   const scaleUsers: CustomerUser[] = [];
   for (let i = 0; i < scaleOrgs.length; i++) {
     const o = scaleOrgs[i];
-    for (let j = 0; j < 2; j++) {
+    for (let j = 0; j < 3; j++) {
       const fn = FIRST_NAMES[(i * 3 + j * 5) % FIRST_NAMES.length];
       const ln = LAST_NAMES[(i * 7 + j * 3) % LAST_NAMES.length];
       const email = `${fn.toLowerCase()}.${ln.toLowerCase()}@${o.domains[0]}`;
       scaleUsers.push({
-        id: `usr_${String(100 + i * 2 + j).padStart(4, '0')}`,
+        id: `usr_${String(100 + i * 3 + j).padStart(4, '0')}`,
         name: `${fn} ${ln}`,
         email,
         orgId: o.id,
@@ -303,8 +318,8 @@ export function createSeedState(): AdminState {
         viewPii: j === 0 || i % 3 === 0,
         active: o.status !== 'suspended',
         mfaEnabled: (i + j) % 4 !== 0,
-        invitePending: j === 1 && i % 6 === 0,
-        lastActive: j === 1 && i % 6 === 0 ? 'Pending' : iso(40 + i * 19 + j * 15),
+        invitePending: j >= 1 && i % 6 === 0,
+        lastActive: j >= 1 && i % 6 === 0 ? 'Pending' : iso(40 + i * 19 + j * 15),
       });
     }
   }
@@ -517,11 +532,26 @@ export function createSeedState(): AdminState {
       }),
     ],
     flags: [
-      { key: 'gemini_4_live_sts', name: 'Gemini 4 Live STS Engine', description: 'Enable Gemini 4 Live realtime speech model in Voice Engine', enabled: true, targetOrgIds: ['org_cognilix', 'org_moglix'], targetRoles: ['org_admin', 'org_agent_admin'], rolloutPct: 100, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(300) },
-      { key: 'visual_converter_scripts', name: 'Visual Converter -> Script Gen', description: 'Compile visual converter steps into Python / YAML / JSON scripts', enabled: true, targetOrgIds: ['org_moglix', 'org_pi'], targetRoles: ['org_admin', 'org_agent_admin'], rolloutPct: 100, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(900) },
-      { key: 'input_enrichment_fanout', name: '1:N Contact Fan-out Enrichment', description: 'Pre-call Input Enrichment node fan-out into SPOC call rows', enabled: true, targetOrgIds: ['org_moglix'], targetRoles: ['org_agent_admin'], rolloutPct: 50, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(1800) },
-      { key: 'auto_overage_slack_alert', name: 'Low-Balance & Expiry Alerts', description: 'Notify org admins at 80% wallet usage or <=7d tenure remaining', enabled: false, targetOrgIds: ['org_pi', 'org_moglix', 'org_acme'], targetRoles: ['org_admin', 'viewer'], rolloutPct: 25, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(2400) },
-      { key: 'posthog_session_replay_masked', name: 'PostHog PII-Masked Replay', description: 'Anonymized product UX funnels & replay events', enabled: false, targetOrgIds: ['org_cognilix'], targetRoles: ['org_admin', 'viewer'], rolloutPct: 10, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(3200) },
+      { key: 'gemini_4_live_sts', name: 'Gemini 4 Live STS Engine', description: 'Enable Gemini 4 Live realtime speech model in Voice Engine', enabled: true, targetMode: 'segments', targetSegments: ['internal', 'paid'], targetOrgIds: ['org_cognilix', 'org_moglix'], excludeOrgIds: ['org_zenith'], targetRoles: ['org_admin', 'org_agent_admin'], rolloutPct: 100, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(300) },
+      { key: 'visual_converter_scripts', name: 'Visual Converter -> Script Gen', description: 'Compile visual converter steps into Python / YAML / JSON scripts', enabled: true, targetMode: 'orgs', targetSegments: [], targetOrgIds: ['org_moglix', 'org_pi'], excludeOrgIds: [], targetRoles: ['org_admin', 'org_agent_admin'], rolloutPct: 100, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(900) },
+      { key: 'input_enrichment_fanout', name: '1:N Contact Fan-out Enrichment', description: 'Pre-call Input Enrichment node fan-out into SPOC call rows', enabled: true, targetMode: 'orgs', targetSegments: [], targetOrgIds: ['org_moglix'], excludeOrgIds: [], targetRoles: ['org_agent_admin'], rolloutPct: 50, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(1800) },
+      { key: 'auto_overage_slack_alert', name: 'Low-Balance & Expiry Alerts', description: 'Notify org admins at 80% wallet usage or <=7d tenure remaining', enabled: false, targetMode: 'segments', targetSegments: ['expiring_7d', 'low_balance'], targetOrgIds: ['org_pi', 'org_moglix', 'org_acme'], excludeOrgIds: [], targetRoles: ['org_admin', 'viewer'], rolloutPct: 25, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(2400) },
+      { key: 'posthog_session_replay_masked', name: 'PostHog PII-Masked Replay', description: 'Anonymized product UX funnels & replay events', enabled: false, targetMode: 'all', targetSegments: [], targetOrgIds: ['org_cognilix'], excludeOrgIds: ['org_zenith'], targetRoles: ['org_admin', 'viewer'], rolloutPct: 10, updatedBy: 'rushil@cognilix.ai', updatedAt: iso(3200) },
+    ],
+    pinnedOrgIds: ['org_moglix', 'org_pi', 'org_cognilix'],
+    recentOrgIds: ['org_moglix', 'org_pi', 'org_acme', 'org_zenith'],
+    recentUserIds: ['usr_0001', 'usr_0008', 'usr_0013'],
+    savedViews: [
+      { id: 'sv_exp7', scope: 'orgs', name: 'Expiring ≤ 7d', query: 'status:active', chip: 'expiring', createdBy: 'rushil@cognilix.ai' },
+      { id: 'sv_low', scope: 'orgs', name: 'Low balance', query: '', chip: 'low', createdBy: 'meera@cognilix.ai' },
+      { id: 'sv_ent', scope: 'orgs', name: 'Paid Enterprise', query: 'tier:paid', chip: 'all', createdBy: 'ananya@cognilix.ai' },
+      { id: 'sv_mfa', scope: 'users', name: 'MFA Disabled', query: 'mfa:off', createdBy: 'rushil@cognilix.ai' },
+      { id: 'sv_admins', scope: 'users', name: 'Org Admins', query: 'role:org_admin', createdBy: 'ananya@cognilix.ai' },
+      { id: 'sv_pending', scope: 'users', name: 'Invite Pending', query: 'status:pending', createdBy: 'kabir@cognilix.ai' },
+    ],
+    bulkJobs: [
+      { id: 'job_1', kind: 'reinvite', targetCount: 14, processedCount: 14, summary: 'Re-sent onboarding invites (Trial batch)', actor: 'ananya@cognilix.ai', status: 'completed', createdAt: iso(420) },
+      { id: 'job_2', kind: 'extend_access', targetCount: 6, processedCount: 6, summary: 'Extended Q4 pilot access by +14d', actor: 'rushil@cognilix.ai', status: 'completed', createdAt: iso(1680) },
     ],
   };
 }

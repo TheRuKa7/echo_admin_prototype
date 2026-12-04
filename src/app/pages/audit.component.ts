@@ -12,14 +12,33 @@ import { PagerComponent } from '../shared/pager.component';
   template: `
     <div class="page-head">
       <div>
-        <h1>Audit Log</h1>
-        <p>Immutable log of all staff actions, session launches, credit changes, and PII views.</p>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+          <h1>Audit Log</h1>
+          <span class="scale-badge">Indexed: {{ store.fmtNum(store.indexStats.auditEvents30d) }} events (30d) · ~{{ store.indexStats.queryLatencyMs }}ms</span>
+        </div>
+        <p>Partitioned monthly ledger · Filter by time window, action category, organization, or PII access.</p>
       </div>
       @if (store.can('audit.export')) { <button class="btn btn-primary" (click)="exportCsv()">Export CSV</button> }
     </div>
 
     <div class="toolbar">
       <input class="inp" [ngModel]="q()" (ngModelChange)="q.set($event); page.set(0)" placeholder="Search action, actor, or target…" />
+      <select class="sel" [ngModel]="windowFilter()" (ngModelChange)="windowFilter.set($event); page.set(0)">
+        <option value="all">Window: All (seeded)</option>
+        <option value="24h">Window: Last 24 hours</option>
+        <option value="7d">Window: Last 7 days</option>
+        <option value="30d">Window: Last 30 days</option>
+      </select>
+      <select class="sel" [ngModel]="category()" (ngModelChange)="category.set($event); page.set(0)">
+        <option value="">All categories</option>
+        <option value="session">Support sessions & portal</option>
+        <option value="user">Users & RBAC</option>
+        <option value="org">Orgs & tenure</option>
+        <option value="credits">Plans & credits</option>
+        <option value="retention">Retention & legal hold</option>
+        <option value="flag">Feature flags</option>
+        <option value="change">Approvals & changes</option>
+      </select>
       <app-org-picker mode="single" [allowAll]="true" [allowGlobal]="true" [value]="fOrg()" (valueChange)="fOrg.set($event); page.set(0)" placeholder="Filter organization…" />
       <label style="display:flex; align-items:center; gap:6px; font-size:12.5px">
         <input type="checkbox" [ngModel]="onlyPii()" (ngModelChange)="onlyPii.set($event); page.set(0)" />
@@ -60,15 +79,32 @@ export class AuditComponent {
   readonly store = inject(MockStoreService);
   q = signal('');
   fOrg = signal('');
+  windowFilter = signal<'all' | '24h' | '7d' | '30d'>('all');
+  category = signal('');
   onlyPii = signal(false);
   page = signal(0);
   pageSize = signal(15);
 
   readonly filtered = computed(() => {
     const query = this.q().trim().toLowerCase();
+    const win = this.windowFilter();
+    const cat = this.category();
+    const cutoff =
+      win === '24h' ? Date.now() - 86_400_000 : win === '7d' ? Date.now() - 7 * 86_400_000 : win === '30d' ? Date.now() - 30 * 86_400_000 : 0;
+
     return this.store.state().audit.filter((a) => {
       if (this.fOrg() && a.orgId !== this.fOrg()) return false;
       if (this.onlyPii() && !a.piiViewed) return false;
+      if (cutoff && Date.parse(a.timestamp) < cutoff) return false;
+      if (cat) {
+        if (cat === 'session' && !a.action.startsWith('support_session') && !a.action.startsWith('customer_portal')) return false;
+        if (cat === 'user' && !a.action.startsWith('user.')) return false;
+        if (cat === 'org' && !a.action.startsWith('org.') && !a.action.startsWith('org.bulk')) return false;
+        if (cat === 'credits' && !a.action.startsWith('credits.') && !a.action.startsWith('plan.') && !a.action.includes('plan')) return false;
+        if (cat === 'retention' && !a.action.startsWith('retention.') && !a.action.includes('legal_hold')) return false;
+        if (cat === 'flag' && !a.action.startsWith('feature_flag')) return false;
+        if (cat === 'change' && !a.action.startsWith('change.')) return false;
+      }
       if (query && !`${a.actor} ${a.action} ${a.target} ${a.reason} ${a.orgId}`.toLowerCase().includes(query)) return false;
       return true;
     });

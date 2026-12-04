@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject } from '@angular/core';
+import { Component, computed, effect, inject, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -160,7 +160,10 @@ export class UserDetailComponent {
   constructor() {
     effect(() => {
       const u = this.member();
-      if (u) this.newRole = u.role;
+      if (u) {
+        this.newRole = u.role;
+        untracked(() => this.store.recordRecentUser(u.id));
+      }
     });
   }
 }

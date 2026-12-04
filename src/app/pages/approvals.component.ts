@@ -8,6 +8,7 @@ const KIND_LABELS: Record<ApprovalItem['kind'], string> = {
   org_status: 'Org status',
   org_settings: 'Org settings',
   org_access: 'Access tenure',
+  bulk_org_access: 'Bulk tenure',
   plan_assign: 'Plan assignment',
   plan_save: 'Plan catalog',
   user_role: 'User role',

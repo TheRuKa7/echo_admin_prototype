@@ -2,23 +2,27 @@ import { Injectable, computed, effect, signal } from '@angular/core';
 import {
   AdminPermission,
   ApprovalItem,
+  BulkJob,
   ChangeKind,
   AdminState,
   CreditLot,
   CustomerRole,
+  FeatureFlag,
   LedgerEntry,
   OnExpiryAction,
   Org,
+  OrgSegment,
   OrgStatus,
   OrgType,
   Plan,
   RetentionPolicy,
+  SavedView,
   StaffMember,
   SupportSession,
 } from './models';
-import { CUSTOMER_ROLE_LABELS, ROLE_LABELS, ROLE_PERMISSIONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
+import { CUSTOMER_ROLE_LABELS, INDEX_STATS, ROLE_LABELS, ROLE_PERMISSIONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
 
-const STORAGE_KEY = 'echo_admin_v4';
+const STORAGE_KEY = 'echo_admin_v5';
 const SSO_KEY = 'echo_admin_sso_staff';
 const RELEASE_KEY = 'echo_admin_release';
 
@@ -77,6 +81,20 @@ export class MockStoreService {
   readonly tick = signal<number>(Date.now());
   readonly cmdkOpen = signal<boolean>(false);
   readonly releaseMode = signal<ReleaseMode>(localStorage.getItem(RELEASE_KEY) === 'full' ? 'full' : 'mvp');
+  readonly indexStats = INDEX_STATS;
+
+  readonly pinnedOrgs = computed<Org[]>(() => {
+    const ids = this.state().pinnedOrgIds ?? [];
+    const byId = new Map(this.state().orgs.map((o) => [o.id, o]));
+    return ids.map((id) => byId.get(id)).filter((o): o is Org => !!o);
+  });
+
+  readonly recentOrgs = computed<Org[]>(() => {
+    const pinned = new Set(this.state().pinnedOrgIds ?? []);
+    const ids = (this.state().recentOrgIds ?? []).filter((id) => !pinned.has(id));
+    const byId = new Map(this.state().orgs.map((o) => [o.id, o]));
+    return ids.map((id) => byId.get(id)).filter((o): o is Org => !!o).slice(0, 4);
+  });
 
   readonly activeStaff = computed<StaffMember>(() => {
     const list = this.state().staff;
@@ -623,6 +641,8 @@ export class MockStoreService {
         return this.applyOrgSettings(orgId, p, reason);
       case 'org_access':
         return this.applyExtendAccess(orgId, p['accessValidUntil'], p['onExpiryAction'], reason);
+      case 'bulk_org_access':
+        return this.applyBulkExtendAccess(p['orgIds'] as string[], p['accessValidUntil'], p['onExpiryAction'], reason);
       case 'plan_assign':
         return this.applyAssignPlan(orgId, p['planId'], p['effective'], p['accessValidUntil'], reason);
       case 'plan_save':
@@ -908,7 +928,17 @@ export class MockStoreService {
     this.notify(`Exempt call logged: 0 min billed · ${this.fmtInr(costInr)} cost`);
   }
 
-  updateFlag(key: string, patch: { enabled?: boolean; rolloutPct?: number; targetOrgIds?: string[] }): void {
+  updateFlag(
+    key: string,
+    patch: {
+      enabled?: boolean;
+      rolloutPct?: number;
+      targetOrgIds?: string[];
+      targetMode?: 'all' | 'segments' | 'orgs';
+      targetSegments?: OrgSegment[];
+      excludeOrgIds?: string[];
+    }
+  ): void {
     if (!this.guard('flags.write')) return;
     const me = this.activeStaff();
     this.state.update((st) => ({
@@ -919,6 +949,192 @@ export class MockStoreService {
     }));
     this.pushAudit('feature_flag.updated', 'global', key, JSON.stringify(patch));
     this.notify(`Updated "${key}"`);
+  }
+
+  // --- Hyperscale Navigation, Saved Views, Structured Query & Bulk Operations ---
+  isPinnedOrg(orgId: string): boolean {
+    return (this.state().pinnedOrgIds ?? []).includes(orgId);
+  }
+
+  togglePinOrg(orgId: string): void {
+    const pinned = this.isPinnedOrg(orgId);
+    this.state.update((st) => {
+      const cur = st.pinnedOrgIds ?? [];
+      return {
+        ...st,
+        pinnedOrgIds: pinned ? cur.filter((id) => id !== orgId) : [orgId, ...cur.filter((id) => id !== orgId)],
+      };
+    });
+    this.notify(pinned ? `Unpinned ${orgId}` : `Pinned ${orgId}`);
+  }
+
+  recordRecentOrg(orgId: string): void {
+    if (!orgId) return;
+    const cur = this.state().recentOrgIds ?? [];
+    if (cur[0] === orgId) return;
+    this.state.update((st) => ({
+      ...st,
+      recentOrgIds: [orgId, ...(st.recentOrgIds ?? []).filter((id) => id !== orgId)].slice(0, 8),
+    }));
+  }
+
+  recordRecentUser(userId: string): void {
+    if (!userId) return;
+    const cur = this.state().recentUserIds ?? [];
+    if (cur[0] === userId) return;
+    this.state.update((st) => ({
+      ...st,
+      recentUserIds: [userId, ...(st.recentUserIds ?? []).filter((id) => id !== userId)].slice(0, 8),
+    }));
+  }
+
+  saveView(scope: 'orgs' | 'users', name: string, query: string, chip?: string): void {
+    const clean = name.trim();
+    if (!clean) return;
+    const view: SavedView = {
+      id: 'sv_' + Math.random().toString(36).slice(2, 8),
+      scope,
+      name: clean,
+      query: query.trim(),
+      chip,
+      createdBy: this.activeStaff().email,
+    };
+    this.state.update((st) => ({ ...st, savedViews: [view, ...(st.savedViews ?? [])] }));
+    this.notify(`Saved view "${clean}"`);
+  }
+
+  deleteView(id: string): void {
+    this.state.update((st) => ({ ...st, savedViews: (st.savedViews ?? []).filter((v) => v.id !== id) }));
+  }
+
+  parseQuery(raw: string): { tokens: Record<string, string>; text: string } {
+    const tokens: Record<string, string> = {};
+    const rest: string[] = [];
+    for (const part of raw.trim().split(/\s+/).filter(Boolean)) {
+      const idx = part.indexOf(':');
+      if (idx > 0 && idx < part.length - 1) {
+        const k = part.slice(0, idx).toLowerCase();
+        if (['tier', 'status', 'role', 'mfa', 'domain', 'org', 'type', 'plan'].includes(k)) {
+          tokens[k] = part.slice(idx + 1).toLowerCase();
+          continue;
+        }
+      }
+      rest.push(part.toLowerCase());
+    }
+    return { tokens, text: rest.join(' ') };
+  }
+
+  private recordBulkJob(kind: BulkJob['kind'], targetCount: number, summary: string, status: BulkJob['status']): void {
+    const job: BulkJob = {
+      id: 'job_' + Math.random().toString(36).slice(2, 8),
+      kind,
+      targetCount,
+      processedCount: status === 'completed' ? targetCount : 0,
+      summary,
+      actor: this.activeStaff().email,
+      status,
+      createdAt: new Date().toISOString(),
+    };
+    this.state.update((st) => ({ ...st, bulkJobs: [job, ...(st.bulkJobs ?? [])].slice(0, 20) }));
+  }
+
+  private applyBulkExtendAccess(orgIds: string[], newDate: string, onExpiryAction: OnExpiryAction, reason: string): void {
+    const set = new Set(orgIds);
+    this.state.update((st) => ({
+      ...st,
+      orgs: st.orgs.map((o) =>
+        set.has(o.id) ? { ...o, accessValidUntil: newDate, onExpiryAction, status: o.status === 'suspended' ? 'active' : o.status } : o
+      ),
+      creditLots: st.creditLots.map((l) =>
+        set.has(l.orgId) && l.minutesRemaining > 0 && l.expiresAt
+          ? { ...l, expiresAt: newDate, status: this.lotStatus(l.minutesRemaining, newDate) }
+          : l
+      ),
+    }));
+    const msg = `Bulk extended ${orgIds.length} orgs until ${newDate} (${onExpiryAction})`;
+    this.recordBulkJob('extend_access', orgIds.length, msg, 'completed');
+    this.pushAudit('org.bulk_access.extended', 'global', `${orgIds.length} orgs -> ${newDate}`, reason);
+    this.notify(msg);
+  }
+
+  bulkExtendOrgs(orgIds: string[], newDate: string, onExpiryAction: OnExpiryAction, reason: string): void {
+    if (!orgIds.length || !this.guard('orgs.write')) return;
+    if (!this.isSuperAdmin()) {
+      this.recordBulkJob('extend_access', orgIds.length, `Queued +extend ${orgIds.length} orgs until ${newDate}`, 'queued');
+    }
+    this.submitChange(
+      'bulk_org_access',
+      orgIds.length === 1 ? orgIds[0] : 'global',
+      `Bulk extend ${orgIds.length} org${orgIds.length === 1 ? '' : 's'} until ${newDate}`,
+      [{ field: 'Selected workspaces', from: `${orgIds.length} orgs`, to: `${newDate} (${onExpiryAction})` }],
+      { orgIds, accessValidUntil: newDate, onExpiryAction },
+      reason
+    );
+  }
+
+  bulkUserAction(userIds: string[], action: 'mfa_reset' | 'reinvite' | 'deactivate', reason: string): void {
+    if (!userIds.length || !this.guard('users.write')) return;
+    const set = new Set(userIds);
+    if (action === 'deactivate' && !this.isSuperAdmin()) {
+      userIds.forEach((uid) => {
+        const u = this.state().users.find((x) => x.id === uid);
+        if (u && u.active) {
+          this.submitChange(
+            'user_status',
+            u.orgId,
+            `Deactivate ${u.email}`,
+            [{ field: 'Status', from: 'Active', to: 'Inactive' }],
+            { userId: uid, active: false },
+            reason
+          );
+        }
+      });
+      this.recordBulkJob('deactivate', userIds.length, `Queued deactivation for ${userIds.length} user(s)`, 'queued');
+      return;
+    }
+
+    this.state.update((st) => ({
+      ...st,
+      users: st.users.map((u) => {
+        if (!set.has(u.id)) return u;
+        if (action === 'mfa_reset') return { ...u, mfaEnabled: false };
+        if (action === 'reinvite') return { ...u, invitePending: true };
+        return { ...u, active: false };
+      }),
+    }));
+    const label = action === 'mfa_reset' ? 'MFA reset' : action === 'reinvite' ? 'Re-invite queued' : 'Deactivated';
+    this.recordBulkJob(action, userIds.length, `${label} across ${userIds.length} users`, 'completed');
+    this.pushAudit(`user.bulk.${action}`, 'global', `${userIds.length} users`, reason);
+    this.notify(`${label} for ${userIds.length} user${userIds.length === 1 ? '' : 's'}`);
+  }
+
+  estimateFlagReach(f: FeatureFlag): { pct: number; orgs: number } {
+    if (!f.enabled) return { pct: 0, orgs: 0 };
+    const mode = f.targetMode ?? 'orgs';
+    const ex = new Set(f.excludeOrgIds ?? []);
+    const all = this.state().orgs;
+    let matched = 0;
+    if (mode === 'all') {
+      matched = all.filter((o) => !ex.has(o.id)).length;
+    } else if (mode === 'segments') {
+      const segs = new Set(f.targetSegments ?? []);
+      matched = all.filter((o) => {
+        if (ex.has(o.id)) return false;
+        const t = this.orgTier(o);
+        if (segs.has(t)) return true;
+        if (segs.has('expiring_7d') && (this.isExpiringSoon(o) || this.isAccessExpired(o))) return true;
+        if (segs.has('low_balance') && o.type !== 'internal' && this.minutesPctLeft(o) < 20) return true;
+        return false;
+      }).length;
+    } else {
+      matched = f.targetOrgIds.filter((id) => !ex.has(id)).length;
+    }
+    const baseRatio = all.length ? matched / all.length : 0;
+    const effectiveRatio = Math.min(1, Math.max(0, baseRatio * (f.rolloutPct / 100)));
+    return {
+      pct: Math.round(effectiveRatio * 1000) / 10,
+      orgs: mode === 'orgs' ? Math.round(matched * (f.rolloutPct / 100)) : Math.round(this.indexStats.totalOrgs * effectiveRatio),
+    };
   }
 
   downloadCsv(filename: string, headers: string[], rows: (string | number | boolean)[][]): void {

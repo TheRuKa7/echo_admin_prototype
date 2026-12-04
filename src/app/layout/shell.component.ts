@@ -43,6 +43,28 @@ interface NavGroup {
               }
             </div>
           }
+
+          @if (store.pinnedOrgs().length) {
+            <div class="sb-group">
+              <div class="sb-group-head"><span>★ Pinned Orgs</span></div>
+              @for (o of store.pinnedOrgs(); track o.id) {
+                <a class="sb-link" [routerLink]="['/orgs', o.id]" routerLinkActive="active" [title]="o.name">
+                  <span class="trunc">{{ o.name }}</span>
+                </a>
+              }
+            </div>
+          }
+
+          @if (store.recentOrgs().length) {
+            <div class="sb-group">
+              <div class="sb-group-head"><span>Recent</span></div>
+              @for (o of store.recentOrgs(); track o.id) {
+                <a class="sb-link" [routerLink]="['/orgs', o.id]" routerLinkActive="active" [title]="o.name">
+                  <span class="trunc">{{ o.name }}</span>
+                </a>
+              }
+            </div>
+          }
         </nav>
 
         <div class="sb-foot">
@@ -55,7 +77,7 @@ interface NavGroup {
           <div class="tb-left">
             <span class="pill pill-indigo" style="font-weight:700; letter-spacing:0.04em">STAFF</span>
             <button type="button" class="cmd-trigger" (click)="store.cmdkOpen.set(true)">
-              <span class="muted">Jump to org, user, or plan…</span>
+              <span class="muted">Jump to org, user (u:), or action (>)…</span>
               <span class="pill mono" style="font-size:10.5px; padding:1px 6px">⌘K</span>
             </button>
           </div>
@@ -143,7 +165,7 @@ interface NavGroup {
     .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .topbar { min-height: 50px; border-bottom: 1px solid var(--ds-border); background: var(--ds-surface); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 22px; flex-wrap: wrap; }
     .tb-left, .tb-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .cmd-trigger { display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--ds-border-strong); background: var(--ds-surface-sunken); cursor: pointer; font-size: 12.5px; min-width: 240px; }
+    .cmd-trigger { display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--ds-border-strong); background: var(--ds-surface-sunken); cursor: pointer; font-size: 12.5px; min-width: 280px; }
     .cmd-trigger:hover { border-color: var(--admin-accent); }
     .acting-box { display: flex; align-items: center; gap: 6px; font-size: 12px; }
     .tb-sel { padding: 4px 8px; font-size: 12px; width: auto; min-width: 195px; }

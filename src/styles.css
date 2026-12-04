@@ -158,3 +158,36 @@ table.tbl th.r, table.tbl td.r { text-align: right; font-variant-numeric: tabula
 /* Echo logo mark (same favicon as the customer prototype) */
 .logo-img { width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0; display: block; }
 .icon-btn { gap: 4px; }
+
+/* Hyperscale Quick-Peek Drawers, Bulk Action Bar, Pinned Stars & Segment Bars */
+.drawer-backdrop { position: fixed; inset: 0; background: var(--ds-overlay); display: flex; justify-content: flex-end; z-index: 880; }
+.drawer { width: min(460px, 94vw); height: 100%; background: var(--ds-surface-raised); border-left: 1px solid var(--ds-border-strong); display: flex; flex-direction: column; box-shadow: -16px 0 42px rgba(0,0,0,0.22); }
+.drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--ds-border); }
+.drawer-body { flex: 1; overflow-y: auto; padding: 16px 18px; display: grid; gap: 14px; align-content: start; }
+.drawer-foot { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; padding: 12px 18px; border-top: 1px solid var(--ds-border); background: var(--ds-surface-sunken); }
+
+.bulk-bar { position: sticky; bottom: 14px; z-index: 820; margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: var(--ds-text); color: var(--ds-text-inverse); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; box-shadow: 0 12px 32px rgba(0,0,0,0.25); }
+.bulk-bar .btn { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.22); color: inherit; }
+.bulk-bar .btn:hover:not(:disabled) { background: rgba(255,255,255,0.22); }
+.bulk-bar .btn-primary { background: var(--admin-accent); border-color: var(--admin-accent); color: var(--admin-accent-ink); }
+
+.star-btn { border: none; background: transparent; cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 5px; border-radius: 5px; color: var(--ds-text-muted); }
+.star-btn:hover { background: var(--ds-hover); color: var(--warn); }
+.star-btn.on { color: var(--warn); }
+
+.saved-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.saved-bar .chip { padding: 3px 9px; font-size: 11.5px; }
+.chip-del { margin-left: 3px; opacity: 0.65; cursor: pointer; font-weight: 700; }
+.chip-del:hover { opacity: 1; color: var(--red); }
+
+.q-hint { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--ds-text-muted); margin-bottom: 10px; }
+.q-hint code { font-family: var(--font-mono); background: var(--ds-surface-sunken); border: 1px solid var(--ds-border); padding: 1px 5px; border-radius: 4px; cursor: pointer; }
+.q-hint code:hover { border-color: var(--admin-accent); color: var(--admin-accent); }
+
+.seg-bar { display: inline-flex; border: 1px solid var(--ds-border-strong); border-radius: 7px; overflow: hidden; background: var(--ds-surface-sunken); }
+.seg-btn { border: none; background: transparent; padding: 5px 11px; font-size: 12px; font-weight: 550; color: var(--ds-text-2); cursor: pointer; border-right: 1px solid var(--ds-border); }
+.seg-btn:last-child { border-right: none; }
+.seg-btn.active { background: var(--admin-accent); color: var(--admin-accent-ink); }
+
+.scale-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-family: var(--font-mono); background: var(--ds-surface-sunken); border: 1px solid var(--ds-border); color: var(--ds-text-2); }
+.row-sel td { background: var(--admin-accent-soft) !important; }

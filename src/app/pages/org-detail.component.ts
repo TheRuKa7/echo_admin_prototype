@@ -26,6 +26,12 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           <p>{{ o.name }} · {{ o.domains.join(', ') }}</p>
         </div>
         <div class="head-actions">
+          <button
+            type="button"
+            class="btn btn-sm"
+            (click)="store.togglePinOrg(o.id)"
+            [title]="store.isPinnedOrg(o.id) ? 'Unpin from sidebar & palette' : 'Pin to sidebar & palette'"
+          >{{ store.isPinnedOrg(o.id) ? '★ Pinned' : '☆ Pin' }}</button>
           @if (store.can('sessions.start') && o.status !== 'closed') {
             <button class="btn btn-primary" title="Opens this org's Echo portal in a timed, audited support session" (click)="openSessionModal()">Log in to customer portal ↗</button>
           }
@@ -628,6 +634,7 @@ export class OrgDetailComponent {
     this.route.paramMap.subscribe((pm) => {
       const id = pm.get('id') || '';
       this.orgId.set(id);
+      this.store.recordRecentOrg(id);
       this.ledPage.set(0);
       this.userMenuId.set(null);
       const o = this.store.state().orgs.find((x) => x.id === id);

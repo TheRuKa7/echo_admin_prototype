@@ -171,7 +171,29 @@ export interface StaffMember {
   lastLogin: string;
 }
 
-export type ChangeKind = 'org_status' | 'org_settings' | 'org_access' | 'plan_assign' | 'plan_save' | 'user_role' | 'user_status';
+export type ChangeKind = 'org_status' | 'org_settings' | 'org_access' | 'bulk_org_access' | 'plan_assign' | 'plan_save' | 'user_role' | 'user_status';
+
+export type OrgSegment = 'paid' | 'trial' | 'free' | 'internal' | 'expiring_7d' | 'low_balance';
+
+export interface SavedView {
+  id: string;
+  scope: 'orgs' | 'users';
+  name: string;
+  query: string;
+  chip?: string;
+  createdBy: string;
+}
+
+export interface BulkJob {
+  id: string;
+  kind: 'extend_access' | 'mfa_reset' | 'reinvite' | 'deactivate' | 'export_csv';
+  targetCount: number;
+  processedCount: number;
+  summary: string;
+  actor: string;
+  status: 'completed' | 'queued';
+  createdAt: string;
+}
 
 export interface PriorApproval {
   byStaffId: string;
@@ -246,7 +268,10 @@ export interface FeatureFlag {
   name: string;
   description: string;
   enabled: boolean;
+  targetMode?: 'all' | 'segments' | 'orgs';
+  targetSegments?: OrgSegment[];
   targetOrgIds: string[];
+  excludeOrgIds?: string[];
   targetRoles: CustomerRole[];
   rolloutPct: number;
   updatedBy: string;
@@ -268,4 +293,9 @@ export interface AdminState {
   agents: OrgAgent[];
   audit: AuditEntry[];
   flags: FeatureFlag[];
+  pinnedOrgIds?: string[];
+  recentOrgIds?: string[];
+  recentUserIds?: string[];
+  savedViews?: SavedView[];
+  bulkJobs?: BulkJob[];
 }

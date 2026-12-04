@@ -16,20 +16,56 @@ import { MockStoreService } from '../data/mock-store.service';
               class="cmdk-inp"
               [ngModel]="q()"
               (ngModelChange)="q.set($event)"
-              placeholder="Jump to organization, user email, plan, or page…"
+              placeholder="Jump to org, email, usr_ ID, or type o: / u: / > action…"
               autofocus
             />
             <span class="pill" style="font-size:10.5px">ESC</span>
           </div>
 
+          <div class="cmdk-hints">
+            <span><code>o:</code> Orgs</span>
+            <span><code>u:</code> Users</span>
+            <span><code>&gt;</code> Quick actions</span>
+            <span class="muted" style="margin-left:auto">
+              Indexed: {{ store.fmtNum(store.indexStats.totalOrgs) }} orgs · {{ store.fmtNum(store.indexStats.totalUsers) }} users · ~{{ store.indexStats.queryLatencyMs }}ms
+            </span>
+          </div>
+
           <div class="cmdk-body">
+            @if (!q().trim() && store.pinnedOrgs().length) {
+              <div class="cmdk-sec">★ Pinned Workspaces</div>
+              @for (o of store.pinnedOrgs(); track o.id) {
+                <button type="button" class="cmdk-row" (click)="go('/orgs/' + o.id)">
+                  <div>
+                    <span style="color:var(--warn); margin-right:6px">★</span>
+                    <b class="mono">{{ o.id }}</b>
+                    <span class="muted" style="margin-left:8px; font-size:12px">{{ o.name }} · {{ o.domains[0] }}</span>
+                  </div>
+                  <span class="pill" style="font-size:10.5px">{{ store.planName(o.planId) }}</span>
+                </button>
+              }
+            }
+
+            @if (matchedActions().length) {
+              <div class="cmdk-sec">Quick Actions</div>
+              @for (act of matchedActions(); track act.id) {
+                <button type="button" class="cmdk-row" (click)="runAction(act.route, act.queryParams)">
+                  <div>
+                    <span class="pill pill-indigo" style="font-size:10px; margin-right:7px">Action</span>
+                    <b>{{ act.label }}</b>
+                  </div>
+                  <span class="muted" style="font-size:11.5px">{{ act.hint }}</span>
+                </button>
+              }
+            }
+
             @if (matchedOrgs().length) {
               <div class="cmdk-sec">Organizations (top {{ matchedOrgs().length }})</div>
               @for (o of matchedOrgs(); track o.id) {
                 <button type="button" class="cmdk-row" (click)="go('/orgs/' + o.id)">
                   <div>
                     <b class="mono">{{ o.id }}</b>
-                    <span class="muted" style="margin-left:8px; font-size:12px">{{ o.domains[0] }}</span>
+                    <span class="muted" style="margin-left:8px; font-size:12px">{{ o.name }} · {{ o.domains[0] }}</span>
                   </div>
                   <span class="pill" style="font-size:10.5px">{{ store.planName(o.planId) }}</span>
                 </button>
@@ -59,7 +95,7 @@ import { MockStoreService } from '../data/mock-store.service';
               }
             }
 
-            @if (!matchedOrgs().length && !matchedUsers().length && !matchedPages().length) {
+            @if (!matchedOrgs().length && !matchedUsers().length && !matchedPages().length && !matchedActions().length) {
               <div class="empty">No results for "{{ q() }}"</div>
             }
           </div>
@@ -68,8 +104,10 @@ import { MockStoreService } from '../data/mock-store.service';
     }
   `,
   styles: [`
-    .cmdk-box { width: 100%; max-width: 580px; background: var(--ds-surface-raised); border: 1px solid var(--ds-border-strong); border-radius: 12px; box-shadow: 0 24px 64px rgba(0,0,0,0.28); overflow: hidden; }
+    .cmdk-box { width: 100%; max-width: 620px; background: var(--ds-surface-raised); border: 1px solid var(--ds-border-strong); border-radius: 12px; box-shadow: 0 24px 64px rgba(0,0,0,0.28); overflow: hidden; }
     .cmdk-top { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--ds-border); }
+    .cmdk-hints { display: flex; align-items: center; gap: 12px; padding: 6px 16px; font-size: 11px; background: var(--ds-surface-sunken); border-bottom: 1px solid var(--ds-border); flex-wrap: wrap; }
+    .cmdk-hints code { font-family: var(--font-mono); background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: 4px; padding: 0 4px; }
     .cmdk-inp { flex: 1; border: none; outline: none; background: transparent; font-size: 14px; color: var(--ds-text); }
     .cmdk-body { max-height: 410px; overflow-y: auto; padding: 8px; display: grid; gap: 2px; }
     .cmdk-sec { padding: 6px 10px 3px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ds-text-muted); }
@@ -101,21 +139,43 @@ export class CommandPaletteComponent {
     return this.allPages.filter((p) => this.store.routeEnabled(p.path));
   }
 
+  readonly quickActions: { id: string; label: string; hint: string; route: string; queryParams?: Record<string, string> }[] = [
+    { id: 'act_exp', label: 'Find orgs expiring ≤ 7 days', hint: 'Open Orgs filter', route: '/orgs', queryParams: { chip: 'expiring' } },
+    { id: 'act_low', label: 'Find low-balance orgs (<20%)', hint: 'Open Orgs filter', route: '/orgs', queryParams: { chip: 'low' } },
+    { id: 'act_mfa', label: 'Audit MFA-disabled users', hint: 'Open Users query', route: '/users', queryParams: { q: 'mfa:off' } },
+    { id: 'act_apr', label: 'Review pending Change Requests', hint: 'Open Approvals', route: '/approvals', queryParams: undefined },
+  ];
+
+  readonly matchedActions = computed(() => {
+    const raw = this.q().trim().toLowerCase();
+    const isCmd = raw.startsWith('>');
+    const term = isCmd ? raw.slice(1).trim() : raw;
+    if (raw && !isCmd) return [];
+    return this.quickActions
+      .filter((a) => this.store.routeEnabled(a.route) && (!term || a.label.toLowerCase().includes(term)))
+      .slice(0, 4);
+  });
+
   readonly matchedOrgs = computed(() => {
-    const query = this.q().trim().toLowerCase();
+    const raw = this.q().trim().toLowerCase();
+    if (raw.startsWith('u:') || raw.startsWith('>')) return [];
+    const query = raw.startsWith('o:') ? raw.slice(2).trim() : raw;
     const list = this.store.state().orgs.filter((o) => !query || `${o.name} ${o.domains.join(' ')} ${o.id}`.toLowerCase().includes(query));
-    return list.slice(0, query ? 6 : 4);
+    return list.slice(0, query ? 6 : 3);
   });
 
   readonly matchedUsers = computed(() => {
-    const query = this.q().trim().toLowerCase();
-    if (!query) return [];
-    return this.store.state().users.filter((u) => `${u.id} ${u.email}`.toLowerCase().includes(query)).slice(0, 6);
+    const raw = this.q().trim().toLowerCase();
+    if (raw.startsWith('o:') || raw.startsWith('>')) return [];
+    const query = raw.startsWith('u:') ? raw.slice(2).trim() : raw;
+    if (!query && !raw.startsWith('u:')) return [];
+    return this.store.state().users.filter((u) => !query || `${u.id} ${u.email} ${u.name} ${u.orgId}`.toLowerCase().includes(query)).slice(0, 6);
   });
 
   readonly matchedPages = computed(() => {
-    const query = this.q().trim().toLowerCase();
-    return this.pages.filter((p) => !query || p.label.toLowerCase().includes(query) || p.path.includes(query)).slice(0, query ? 6 : 4);
+    const raw = this.q().trim().toLowerCase();
+    if (raw.startsWith('o:') || raw.startsWith('u:') || raw.startsWith('>')) return [];
+    return this.pages.filter((p) => !raw || p.label.toLowerCase().includes(raw) || p.path.includes(raw)).slice(0, raw ? 6 : 4);
   });
 
   @HostListener('document:keydown', ['$event'])
@@ -138,5 +198,10 @@ export class CommandPaletteComponent {
   go(path: string): void {
     this.close();
     this.router.navigateByUrl(path);
+  }
+
+  runAction(route: string, queryParams?: Record<string, string>): void {
+    this.close();
+    this.router.navigate([route], queryParams ? { queryParams } : undefined);
   }
 }
