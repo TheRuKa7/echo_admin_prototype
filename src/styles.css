@@ -144,7 +144,7 @@ table.tbl th.r, table.tbl td.r { text-align: right; font-variant-numeric: tabula
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 13px 18px; border-bottom: 1px solid var(--ds-border); }
 .modal-head h3 { margin: 0; font-size: 14.5px; font-weight: 650; }
 .modal-body { padding: 16px 18px; display: grid; gap: 12px; }
-.modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--ds-border); background: var(--ds-surface-sunken); }
+.modal-foot { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; padding: 12px 18px; border-top: 1px solid var(--ds-border); background: var(--ds-surface-sunken); }
 .field { display: grid; gap: 4px; }
 .field label { font-size: 12px; font-weight: 600; color: var(--ds-text-2); }
 .field small { font-size: 11px; color: var(--ds-text-muted); }
@@ -154,6 +154,8 @@ table.tbl th.r, table.tbl td.r { text-align: right; font-variant-numeric: tabula
 .callout-warn { border-color: var(--amber-border); background: var(--amber-bg); color: var(--amber-ink); }
 .empty { padding: 34px 20px; text-align: center; color: var(--ds-text-muted); font-size: 13px; }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+.grid-2 > * { min-width: 0; }
+.kpi { min-width: 0; }
 
 /* Echo logo mark (same favicon as the customer prototype) */
 .logo-img { width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0; display: block; }
