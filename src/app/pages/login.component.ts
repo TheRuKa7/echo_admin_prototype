@@ -15,7 +15,7 @@ import { ROLE_LABELS } from '../data/seed';
           <img class="logo-img" src="favicon.svg" alt="Echo" />
           <div>
             <div class="title">Echo Admin</div>
-            <div class="sub">Vanik internal staff console</div>
+            <div class="sub">Echo internal staff console</div>
           </div>
           <span class="pill pill-indigo">STAFF CONSOLE</span>
         </div>

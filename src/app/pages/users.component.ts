@@ -192,7 +192,8 @@ interface UserRow {
   `,
   styles: [`
     .filter-row th { padding-top: 0; font-weight: 400; }
-    .f { width: 100%; min-width: 96px; padding: 4px 7px; font-size: 12px; }
+    .f { width: 100%; min-width: 0; padding: 4px 6px; font-size: 11.5px; }
+    table.tbl th, table.tbl td { padding: 8px 8px; font-size: 12px; }
   `],
 })
 export class UsersComponent {

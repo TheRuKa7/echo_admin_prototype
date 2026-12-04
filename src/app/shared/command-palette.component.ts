@@ -78,6 +78,9 @@ import { MockStoreService } from '../data/mock-store.service';
                 <button type="button" class="cmdk-row" (click)="go('/users/' + u.id)">
                   <div>
                     <b class="mono">{{ u.id }}</b>
+                    @if (!store.isReadOnlyPiiMasked()) {
+                      <span style="margin-left:8px; font-weight:500">{{ u.name }}</span>
+                    }
                     <span class="mono muted" style="margin-left:8px">{{ store.maskEmail(u.email) }}</span>
                   </div>
                   <span class="muted" style="font-size:12px">{{ store.orgName(u.orgId) }}</span>

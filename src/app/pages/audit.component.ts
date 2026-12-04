@@ -61,8 +61,8 @@ import { PagerComponent } from '../shared/pager.component';
                   @else { <a class="mono" [routerLink]="['/orgs', a.orgId]">{{ a.orgId }}</a> }
                 </td>
                 <td class="mono">{{ a.action }}</td>
-                <td>{{ a.target }}</td>
-                <td class="sec">{{ a.reason }}</td>
+                <td class="wrap-cell">{{ a.target }}</td>
+                <td class="sec wrap-cell">{{ a.reason }}</td>
                 <td>@if (a.piiViewed) { <span class="pill pill-amber">PII</span> } @else { — }</td>
               </tr>
             } @empty {
@@ -74,6 +74,10 @@ import { PagerComponent } from '../shared/pager.component';
       <app-pager [total]="filtered().length" [page]="page()" [pageSize]="pageSize()" (pageChange)="page.set($event)" (pageSizeChange)="pageSize.set($event)" />
     </div>
   `,
+  styles: [`
+    table.tbl th, table.tbl td { padding: 8px 8px; font-size: 12px; }
+    .wrap-cell { max-width: 190px; white-space: normal; word-break: break-word; }
+  `],
 })
 export class AuditComponent {
   readonly store = inject(MockStoreService);
