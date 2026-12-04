@@ -108,7 +108,6 @@ interface UserRow {
                 <th style="width:32px"><input type="checkbox" [checked]="allPagedSelected()" (change)="toggleAllPaged()" title="Select page rows" /></th>
               }
               <th>User ID</th><th>Email</th><th>Org ID</th><th>Org type</th><th>Plan status</th><th>Role</th><th>Status</th>
-              @if (store.isFull()) { <th></th> }
             </tr>
           </thead>
           <tbody>
@@ -129,12 +128,9 @@ interface UserRow {
                 <td>
                   <span class="st"><span class="dot" [class.dot-green]="r.status === 'active'" [class.dot-amber]="r.status === 'pending'" [class.dot-red]="r.status === 'inactive'"></span>{{ statusLabel(r.status) }}</span>
                 </td>
-                @if (store.isFull()) {
-                  <td class="r"><button type="button" class="btn btn-sm" (click)="peekUser.set(r.u)">Peek</button></td>
-                }
               </tr>
             } @empty {
-              <tr><td [attr.colspan]="store.isFull() ? 9 : 7"><div class="empty">No users match these filters.</div></td></tr>
+              <tr><td [attr.colspan]="store.isFull() ? 8 : 7"><div class="empty">No users match these filters.</div></td></tr>
             }
           </tbody>
         </table>
@@ -155,52 +151,6 @@ interface UserRow {
           <button class="btn btn-sm" (click)="exportCsv(selectedRows(), 'echo_admin_users_selected.csv')">Export CSV</button>
           <button class="btn btn-sm" (click)="clearSelection()">Clear</button>
         </div>
-      </div>
-    }
-
-    @if (store.isFull() && peekUser(); as pu) {
-      <div class="drawer-backdrop" (click)="peekUser.set(null)">
-        <aside class="drawer" (click)="$event.stopPropagation()">
-          <div class="drawer-head">
-            <div>
-              <div class="mono muted" style="font-size:11.5px">{{ pu.id }}</div>
-              <h3 style="margin:2px 0 0">{{ pu.name }}</h3>
-              <div class="mono muted" style="font-size:12px">{{ store.maskEmail(pu.email) }}</div>
-            </div>
-            <button type="button" class="btn btn-sm" (click)="peekUser.set(null)">×</button>
-          </div>
-          <div class="drawer-body">
-            <div style="display:flex; gap:6px; flex-wrap:wrap">
-              <span class="pill">{{ roleLabels[pu.role] }}</span>
-              <span class="pill" [class.pill-green]="pu.mfaEnabled" [class.pill-amber]="!pu.mfaEnabled">MFA: {{ pu.mfaEnabled ? 'On' : 'Off' }}</span>
-              <span class="pill" [class.pill-red]="!pu.active">{{ !pu.active ? 'Inactive' : pu.invitePending ? 'Invite pending' : 'Active' }}</span>
-            </div>
-
-            <div class="card card-pad">
-              <div style="font-weight:650; font-size:12.5px; margin-bottom:8px">All Org Memberships ({{ peekMemberships().length }})</div>
-              @for (m of peekMemberships(); track m.id) {
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--ds-border)">
-                  <div>
-                    <a class="mono" [routerLink]="['/orgs', m.orgId]" (click)="peekUser.set(null)">{{ store.orgName(m.orgId) }}</a>
-                    <div class="muted" style="font-size:11px">{{ m.id }} · {{ roleLabels[m.role] }} · Scope: {{ m.scope }}</div>
-                  </div>
-                  <a class="btn btn-sm" [routerLink]="['/users', m.id]" (click)="peekUser.set(null)">Open</a>
-                </div>
-              }
-            </div>
-
-            @if (store.can('users.write')) {
-              <div class="card card-pad" style="display:flex; gap:8px; flex-wrap:wrap">
-                <button class="btn btn-sm" (click)="store.resetUserMfa(pu.id, 'Quick reset from inspector')">Reset MFA</button>
-                <button class="btn btn-sm" (click)="store.forceReinvite(pu.id)">Send re-invite</button>
-              </div>
-            }
-          </div>
-          <div class="drawer-foot">
-            <button type="button" class="btn" (click)="peekUser.set(null)">Close</button>
-            <a class="btn btn-primary" [routerLink]="['/users', pu.id]" (click)="peekUser.set(null)">Open Full Profile ↗</a>
-          </div>
-        </aside>
       </div>
     }
   `,
@@ -228,7 +178,6 @@ export class UsersComponent {
   page = signal(0);
   pageSize = signal(15);
 
-  peekUser = signal<CustomerUser | null>(null);
   selectedMap = signal<Record<string, boolean>>({});
 
   constructor() {
@@ -306,11 +255,6 @@ export class UsersComponent {
   readonly allPagedSelected = computed(() => {
     const rows = this.paged();
     return rows.length > 0 && rows.every((r) => !!this.selectedMap()[r.u.id]);
-  });
-
-  readonly peekMemberships = computed(() => {
-    const pu = this.peekUser();
-    return pu ? this.store.state().users.filter((u) => u.email === pu.email) : [];
   });
 
   clear(): void {

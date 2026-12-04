@@ -182,12 +182,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
                   </span>
                 </td>
                 <td class="r">
-                  <div style="display:inline-flex; gap:6px">
-                    @if (store.isFull()) {
-                      <button type="button" class="btn btn-sm" (click)="peekOrg.set(o)">Peek</button>
-                    }
-                    <a class="btn btn-sm" [routerLink]="['/orgs', o.id]">Open</a>
-                  </div>
+                  <a class="btn btn-sm" [routerLink]="['/orgs', o.id]">Open</a>
                 </td>
               </tr>
             } @empty {
@@ -215,71 +210,6 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
           <button class="btn btn-sm" (click)="exportSelectedCsv()">Export selected CSV</button>
           <button class="btn btn-sm" (click)="clearSelection()">Clear</button>
         </div>
-      </div>
-    }
-
-    @if (store.isFull() && peekOrg(); as po) {
-      <div class="drawer-backdrop" (click)="peekOrg.set(null)">
-        <aside class="drawer" (click)="$event.stopPropagation()">
-          <div class="drawer-head">
-            <div>
-              <div class="mono muted" style="font-size:11.5px">{{ po.id }}</div>
-              <h3 style="margin:2px 0 0">{{ po.name }}</h3>
-              <div class="muted" style="font-size:12px">{{ po.domains.join(', ') }} · {{ po.ssoMode }}</div>
-            </div>
-            <div style="display:flex; gap:6px; align-items:center">
-              <button type="button" class="btn btn-sm" (click)="store.togglePinOrg(po.id)">{{ store.isPinnedOrg(po.id) ? '★ Pinned' : '☆ Pin' }}</button>
-              <button type="button" class="btn btn-sm" (click)="peekOrg.set(null)">×</button>
-            </div>
-          </div>
-          <div class="drawer-body">
-            <div class="kpi-grid" style="margin-bottom:0">
-              <div class="kpi">
-                <div class="kpi-label">Plan & Tier</div>
-                <div style="font-weight:700; margin-top:2px">{{ store.planName(po.planId) }}</div>
-                <div class="kpi-sub">{{ store.orgTier(po) }} · {{ po.status }}</div>
-              </div>
-              <div class="kpi">
-                <div class="kpi-label">Access Valid Until</div>
-                <div style="font-weight:700; margin-top:2px">{{ po.accessValidUntil || 'Perpetual' }}</div>
-                <div class="kpi-sub">On expiry: {{ po.onExpiryAction }}</div>
-              </div>
-            </div>
-
-            <div class="card card-pad">
-              <div style="display:flex; justify-content:space-between; margin-bottom:8px">
-                <b style="font-size:12.5px">Live Wallet Balance</b>
-                <span class="mono">{{ po.type === 'internal' ? 'Exempt' : store.fmtNum(store.minutesRemaining(po)) + ' min' }}</span>
-              </div>
-              @for (lot of store.orgCreditLots(po.id).slice(0, 4); track lot.id) {
-                <div style="display:flex; justify-content:space-between; font-size:12px; padding:5px 0; border-top:1px solid var(--ds-border)">
-                  <div>
-                    <div>{{ lot.label }}</div>
-                    <div class="muted" style="font-size:11px">Exp: {{ lot.expiresAt || 'Never' }} · {{ lot.status }}</div>
-                  </div>
-                  <span class="mono">{{ store.fmtNum(lot.minutesRemaining) }}m</span>
-                </div>
-              }
-            </div>
-
-            <div class="card card-pad">
-              @let poRoi = store.orgRoi(po.id);
-              <div style="font-weight:650; font-size:12.5px; margin-bottom:6px">Seats, ROI & Ownership</div>
-              <div style="font-size:12px">Seats: <b>{{ store.orgSeatsUsed(po) }} / {{ store.orgSeatLimit(po) ?? '∞' }}</b> · Add-ons: <b>{{ (po.addonIds ?? []).length }}</b></div>
-              <div style="font-size:12px; margin-top:4px">
-                ROI: <b [style.color]="poRoi.roiPct !== null && poRoi.roiPct < 0 ? 'var(--red)' : 'var(--green)'">
-                  {{ poRoi.roiPct === null ? '—' : (poRoi.roiPct >= 0 ? '+' : '') + poRoi.roiPct + '%' }}
-                </b> (Margin {{ store.fmtInr(poRoi.margin) }})
-              </div>
-              <div style="font-size:12px; margin-top:4px">Account Owner: <span class="mono">{{ store.staffEmail(po.accountOwnerStaffId) }}</span></div>
-              <div style="font-size:12px; margin-top:4px">7d Calls: <b>{{ store.fmtNum(po.calls7d) }}</b> · Failure rate: <b>{{ po.failureRate7d }}%</b></div>
-            </div>
-          </div>
-          <div class="drawer-foot">
-            <button type="button" class="btn" (click)="peekOrg.set(null)">Close</button>
-            <a class="btn btn-primary" [routerLink]="['/orgs', po.id]" (click)="peekOrg.set(null)">Open Full Workspace ↗</a>
-          </div>
-        </aside>
       </div>
     }
 
@@ -382,7 +312,6 @@ export class OrgsComponent {
   showNew = signal(false);
   activeViewId = signal<string | null>(null);
 
-  peekOrg = signal<Org | null>(null);
   selectedMap = signal<Record<string, boolean>>({});
   showBulkExtend = signal(false);
   bulkDate = addDaysIso(30);
@@ -486,7 +415,6 @@ export class OrgsComponent {
   @HostListener('document:keydown.escape')
   onEsc(): void {
     this.showNew.set(false);
-    this.peekOrg.set(null);
     this.showBulkExtend.set(false);
   }
 
