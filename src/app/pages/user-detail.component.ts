@@ -31,12 +31,14 @@ import { ALL_PERMISSION_META, CUSTOMER_ROLE_ACCESS, CUSTOMER_ROLE_LABELS, ROLE_L
           <h3 style="margin:0; font-size:14px">Membership</h3>
           <div class="kv"><span>Org ID</span><a class="mono" [routerLink]="['/orgs', u.orgId]">{{ u.orgId }}</a></div>
           <div class="kv"><span>Sub-Org ID</span><span class="mono">{{ u.subOrgId }} · {{ store.subOrgName(u.subOrgId) }}</span></div>
+          <div class="kv"><span>Sub-org</span><span><span class="mono">{{ u.subOrgId }}</span> · {{ store.subOrgName(u.subOrgId) }}</span></div>
           <div class="kv"><span>Org type</span><span>{{ orgTier() }}</span></div>
           <div class="kv"><span>Role</span><b>{{ customerLabels[u.role] }}</b></div>
           <div class="kv"><span>Access</span><span class="sec">{{ roleAccess[u.role] }}</span></div>
           <div class="kv"><span>Scope</span><span>{{ u.scope }}</span></div>
           <div class="kv"><span>PII</span><span>{{ u.viewPii ? 'Visible' : 'Masked' }}</span></div>
           <div class="kv"><span>MFA</span><span>{{ u.mfaEnabled ? 'Enabled' : 'Not set up' }}</span></div>
+          <div class="kv"><span>Added</span><span class="mono">{{ (u.createdAt || '—').slice(0, 10) }} by {{ u.createdBy || '—' }}</span></div>
           <div class="kv"><span>Last active</span><span class="mono">{{ u.lastActive.slice(0, 16).replace('T', ' ') }}</span></div>
         </div>
 
@@ -100,12 +102,12 @@ import { ALL_PERMISSION_META, CUSTOMER_ROLE_ACCESS, CUSTOMER_ROLE_LABELS, ROLE_L
 
     @if (member() || staff()) {
       <div class="card" style="margin-top:14px">
-        <div class="card-head"><h3>Activity ({{ activity().length }})</h3></div>
+        <div class="card-head"><h3>History ({{ activity().length }})</h3></div>
         <div class="scroll-x">
           <table class="tbl">
             <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Org ID</th><th>Target</th></tr></thead>
             <tbody>
-              @for (a of activity().slice(0, 20); track a.id) {
+              @for (a of activity(); track a.id) {
                 <tr>
                   <td class="mono muted">{{ a.timestamp.slice(5, 16).replace('T', ' ') }}</td>
                   <td class="mono">{{ store.maskEmail(a.actor) }}</td>
@@ -155,7 +157,9 @@ export class UserDetailComponent {
     return s ? ALL_PERMISSION_META.filter((p) => ROLE_PERMISSIONS[s.role].includes(p.key)) : [];
   });
   readonly activity = computed(() => {
-    const email = this.member()?.email || this.staff()?.email;
+    const m = this.member();
+    if (m) return this.store.userHistory(m);
+    const email = this.staff()?.email;
     return email ? this.store.state().audit.filter((a) => a.actor === email || a.target.includes(email)) : [];
   });
 

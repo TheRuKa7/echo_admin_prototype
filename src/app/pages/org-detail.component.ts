@@ -25,6 +25,11 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             <span class="pill">{{ o.accessPolicy === 'domain_verified' ? 'Domain SSO' : 'Email-only' }}</span>
           </div>
           <p>{{ o.name }} · {{ o.accessPolicy === 'domain_verified' && o.domains.length ? o.domains.join(', ') : 'Invited emails only' }}</p>
+          <p class="muted" style="font-size:12px; margin-top:2px">
+            Created <span class="mono">{{ o.createdAt.slice(0, 10) }}</span> by <span class="mono">{{ o.createdBy || '—' }}</span>
+            · Customer since <span class="mono">{{ store.customerSince(o.id) || 'not yet paid' }}</span>
+            · Last activity <span class="mono">{{ o.lastActivity.slice(0, 10) }}</span>
+          </p>
         </div>
         @if (store.isFull()) {
           <div class="head-actions">
@@ -142,21 +147,64 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           </div>
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>Sub-Org ID</th><th>Name</th><th class="r">Users</th><th>Status</th></tr></thead>
+              <thead><tr><th>Sub-Org ID</th><th>Name</th><th class="r">Users</th><th>Status</th><th>Created</th><th>Created by</th><th class="r"></th></tr></thead>
               <tbody>
                 @for (s of orgSubOrgs(); track s.id) {
-                  <tr>
+                  <tr [class.row-sel]="selSubOrg() === s.id">
                     <td class="mono">{{ s.id }}</td>
                     <td>{{ s.name }} @if (s.isDefault) { <span class="pill" style="margin-left:5px; font-size:10.5px">Default</span> }</td>
                     <td class="r num">{{ subOrgUserCount(s.id) }}</td>
                     <td><span class="st"><span class="dot" [class.dot-green]="s.status === 'active'" [class.dot-red]="s.status !== 'active'"></span>{{ s.status }}</span></td>
+                    <td class="mono muted">{{ s.createdAt.slice(0, 10) }}</td>
+                    <td class="mono muted">{{ s.createdBy || '—' }}</td>
+                    <td class="r"><button class="btn btn-sm" (click)="openSubOrg(s.id, s.name)">{{ selSubOrg() === s.id ? 'Close' : 'Manage' }}</button></td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="4"><div class="empty">No sub-organizations yet.</div></td></tr>
+                  <tr><td colspan="7"><div class="empty">No sub-organizations yet.</div></td></tr>
                 }
               </tbody>
             </table>
           </div>
+          @if (selSubOrgObj(); as so) {
+            <div class="sub-panel">
+              <div style="display:flex; gap:8px; align-items:end; flex-wrap:wrap">
+                <b class="mono">{{ so.id }}</b>
+                @if (store.can('orgs.write')) {
+                  <div class="field" style="margin:0"><label>Name</label><input class="inp" style="width:200px" [(ngModel)]="subName" /></div>
+                  <button class="btn btn-sm" [disabled]="!subName.trim() || subName.trim() === so.name" (click)="store.renameSubOrg(so.id, subName)">Rename</button>
+                  @if (!so.isDefault || so.status !== 'active') {
+                    <button class="btn btn-sm" [class.btn-danger]="so.status === 'active'" (click)="store.toggleSubOrgStatus(so.id, 'From sub-org panel')">{{ so.status === 'active' ? 'Deactivate' : 'Reactivate' }}</button>
+                  }
+                }
+                @if (store.can('users.write') && so.status === 'active') {
+                  <button class="btn btn-sm btn-primary" style="margin-left:auto" (click)="openAddUser(o); uSubOrgId = so.id">+ Add user here</button>
+                }
+              </div>
+              <table class="tbl" style="margin-top:10px">
+                <thead><tr><th>User ID</th><th>Email</th><th>Role</th><th>Status</th><th>Added</th>@if (store.can('users.write')) {<th>Move to</th>}</tr></thead>
+                <tbody>
+                  @for (u of subOrgMembers(); track u.id) {
+                    <tr>
+                      <td><a class="mono" [routerLink]="['/users', u.id]">{{ u.id }}</a></td>
+                      <td class="mono">{{ u.email }}</td>
+                      <td>{{ store.customerRoleLabel(u.role) }}</td>
+                      <td>{{ !u.active ? 'Inactive' : u.invitePending ? 'Invite pending' : 'Active' }}</td>
+                      <td class="mono muted">{{ (u.createdAt || '—').slice(0, 10) }}</td>
+                      @if (store.can('users.write')) {
+                        <td>
+                          <select class="sel" style="width:auto" [ngModel]="u.subOrgId" (ngModelChange)="store.moveUserToSubOrg(u.id, $event, 'Moved from sub-org panel')">
+                            @for (t of orgSubOrgs(); track t.id) { <option [value]="t.id" [disabled]="t.status !== 'active'">{{ t.id }} · {{ t.name }}</option> }
+                          </select>
+                        </td>
+                      }
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="6"><div class="empty">No users in this sub-org.</div></td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
         </div>
 
         <div class="card card-pad" style="margin-bottom:14px; display:grid; gap:12px">
@@ -222,12 +270,25 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         </div>
 
         <div class="card">
-          <div class="card-head"><h3>Recent activity</h3></div>
+          <div class="card-head">
+            <h3>History ({{ historyRows().length }})</h3>
+            <div style="display:flex; gap:6px; align-items:center">
+              <select class="sel" style="width:auto" [ngModel]="histKind()" (ngModelChange)="histKind.set($event)">
+                <option value="">All changes</option>
+                <option value="org.">Org</option>
+                <option value="user.">Users</option>
+                <option value="suborg.">Sub-orgs</option>
+                <option value="plan">Plan & credits</option>
+                <option value="support_session">Support sessions</option>
+              </select>
+              <button class="btn btn-sm" (click)="histAll.set(!histAll())">{{ histAll() ? 'Show recent' : 'Show all' }}</button>
+            </div>
+          </div>
           <div class="scroll-x">
             <table class="tbl">
               <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Reason</th></tr></thead>
               <tbody>
-                @for (a of orgAudit().slice(0, 6); track a.id) {
+                @for (a of histAll() ? historyRows() : historyRows().slice(0, 8); track a.id) {
                   <tr>
                     <td class="mono muted">{{ a.timestamp.slice(5, 16).replace('T', ' ') }}</td>
                     <td>{{ store.maskEmail(a.actor) }}</td>
@@ -241,6 +302,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
               </tbody>
             </table>
           </div>
+          <div class="muted" style="font-size:11.5px; padding:8px 16px">Org created {{ o.createdAt.slice(0, 10) }} by {{ o.createdBy || '—' }}.</div>
         </div>
       }
 
@@ -268,7 +330,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         <div class="card">
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>User ID</th><th>Sub-Org ID</th><th>Email</th><th>Role</th><th>Scope</th><th>Status</th><th class="r"></th></tr></thead>
+              <thead><tr><th>User ID</th><th>Sub-Org ID</th><th>Email</th><th>Role</th><th>Scope</th><th>Status</th><th>Added</th><th class="r"></th></tr></thead>
               <tbody>
                 @for (u of filteredOrgUsers(); track u.id) {
                   <tr>
@@ -284,6 +346,7 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
                       <span class="st"><span class="dot" [class.dot-green]="u.active" [class.dot-red]="!u.active"></span>{{ u.active ? 'Active' : 'Inactive' }}</span>
                       @if (u.invitePending) { <span class="pill pill-amber" style="margin-left:5px">Pending</span> }
                     </td>
+                    <td class="mono muted" [title]="'by ' + (u.createdBy || '—')">{{ (u.createdAt || '—').slice(0, 10) }}</td>
                     <td class="r">
                       @if (store.can('users.write')) {
                         <button class="btn btn-sm" (click)="toggleMenu($event, u.id)">Actions ▾</button>
@@ -441,6 +504,28 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         }
 
         <!-- Credit Lots (FIFO Expiring Pools) -->
+        <div class="card" style="margin-bottom:14px">
+          <div class="card-head"><h3>Plan history</h3><span class="muted" style="font-size:12px">Customer since {{ store.customerSince(o.id) || 'not yet paid' }}</span></div>
+          <div class="scroll-x">
+            <table class="tbl">
+              <thead><tr><th>Plan</th><th>From</th><th>To</th><th>Changed by</th><th>Reason</th></tr></thead>
+              <tbody>
+                @for (h of store.orgPlanHistory(o.id); track h.id) {
+                  <tr>
+                    <td><b>{{ h.planName }}</b> @if (!h.to) { <span class="pill pill-indigo" style="margin-left:5px; font-size:10.5px">Current</span> }</td>
+                    <td class="mono">{{ h.from }}</td>
+                    <td class="mono muted">{{ h.to || '—' }}</td>
+                    <td class="mono">{{ h.by }}</td>
+                    <td class="sec">{{ h.reason }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="5"><div class="empty">No plan history.</div></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card" style="margin-bottom:14px">
           <div class="card-head">
             <h3>Credit Lots (FIFO consumption · expires earliest first)</h3>
@@ -859,6 +944,8 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
     }
   `,
   styles: [`
+    .sub-panel { border-top: 1px solid var(--ds-border); padding: 12px 16px; background: var(--ds-hover); }
+    .row-sel td { background: var(--ds-hover); }
     .chart-bars { display: flex; align-items: flex-end; gap: 16px; height: 110px; padding: 10px 4px 0; border-bottom: 1px solid var(--ds-border); }
     .bar-col { flex: 1; display: grid; gap: 4px; justify-items: center; }
     .bar-pair { display: flex; align-items: flex-end; gap: 4px; height: 84px; width: 100%; justify-content: center; }
@@ -961,6 +1048,20 @@ export class OrgDetailComponent {
     )
   );
   readonly orgAudit = computed(() => this.store.state().audit.filter((a) => a.orgId === this.orgId()));
+  readonly histKind = signal('');
+  readonly histAll = signal(false);
+  readonly historyRows = computed(() => {
+    const k = this.histKind();
+    return this.orgAudit().filter((a) => !k || a.action.startsWith(k) || (k === 'plan' && (a.action.startsWith('plan') || a.action.startsWith('credit'))));
+  });
+  readonly selSubOrg = signal<string | null>(null);
+  subName = '';
+  readonly selSubOrgObj = computed(() => this.orgSubOrgs().find((s) => s.id === this.selSubOrg()) || null);
+  readonly subOrgMembers = computed(() => this.orgUsers().filter((u) => u.subOrgId === this.selSubOrg()));
+  openSubOrg(id: string, name: string): void {
+    this.selSubOrg.set(this.selSubOrg() === id ? null : id);
+    this.subName = name;
+  }
   readonly orgExemptTotal = computed(() =>
     this.orgLedger()
       .filter((l) => l.kind === 'exempt_usage')

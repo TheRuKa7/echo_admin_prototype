@@ -132,6 +132,7 @@ interface UserRow {
                   </app-col-filter>
                 </span>
               </th>
+              <th>Added</th>
             </tr>
           </thead>
           <tbody>
@@ -153,9 +154,10 @@ interface UserRow {
                 <td>
                   <span class="st"><span class="dot" [class.dot-green]="r.status === 'active'" [class.dot-amber]="r.status === 'pending'" [class.dot-red]="r.status === 'inactive'"></span>{{ statusLabel(r.status) }}</span>
                 </td>
+                <td class="mono muted" [title]="'by ' + (r.u.createdBy || '—')">{{ (r.u.createdAt || '—').slice(0, 10) }}</td>
               </tr>
             } @empty {
-              <tr><td [attr.colspan]="store.isFull() ? 9 : 8"><div class="empty">No users match these filters.</div></td></tr>
+              <tr><td [attr.colspan]="store.isFull() ? 11 : 10"><div class="empty">No users match these filters.</div></td></tr>
             }
           </tbody>
         </table>

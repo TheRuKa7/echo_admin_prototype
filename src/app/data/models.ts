@@ -67,6 +67,8 @@ export interface Org {
   seatLimitOverride?: number | null;
   accountOwnerStaffId: string;
   createdAt: string;
+  /** Staff email that created the org. */
+  createdBy?: string;
   accessValidUntil: string | null; // YYYY-MM-DD, null = perpetual/exempt
   onExpiryAction: OnExpiryAction;
   minutesIncluded: number;
@@ -88,6 +90,7 @@ export interface SubOrg {
   isDefault: boolean;
   status: 'active' | 'inactive';
   createdAt: string;
+  createdBy?: string;
 }
 
 export interface Plan {
@@ -139,6 +142,9 @@ export interface CustomerUser {
   mfaEnabled: boolean;
   invitePending: boolean;
   lastActive: string;
+  /** When the membership was created and by whom (staff email or 'self-signup'/'org admin'). */
+  createdAt?: string;
+  createdBy?: string;
 }
 
 export type LedgerKind =
@@ -338,6 +344,18 @@ export interface FeatureFlag {
   updatedAt: string;
 }
 
+/** One row per plan an org has been on; `to` null = current plan. */
+export interface PlanHistoryEntry {
+  id: string;
+  orgId: string;
+  planId: string;
+  planName: string;
+  from: string; // YYYY-MM-DD
+  to: string | null;
+  by: string;
+  reason: string;
+}
+
 export interface AdminState {
   orgs: Org[];
   subOrgs: SubOrg[];
@@ -360,4 +378,5 @@ export interface AdminState {
   recentUserIds?: string[];
   savedViews?: SavedView[];
   bulkJobs?: BulkJob[];
+  planHistory?: PlanHistoryEntry[];
 }

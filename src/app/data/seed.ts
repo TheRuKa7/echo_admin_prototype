@@ -137,6 +137,60 @@ const STAFF_IDS = ['st_rushil', 'st_ananya', 'st_meera', 'st_vikram', 'st_kabir'
 const CUST_ROLES: CustomerRole[] = ['org_agent_admin', 'campaign_manager', 'viewer'];
 const PLAN_IDS = ['plan_moglix_ent', 'plan_pi_monthly', 'plan_pi_phase1', 'plan_pi_uat', 'plan_trial'];
 
+/**
+ * Fills created-by / created-at on orgs, sub-orgs and users, and builds plan history,
+ * so every org and user has a traceable origin even in seed data.
+ */
+export function withHistory(st: AdminState): AdminState {
+  const staffEmail = (id: string) => st.staff.find((s) => s.id === id)?.email || 'rushil@cognilix.ai';
+  const orgById = new Map(st.orgs.map((o) => [o.id, o]));
+  const planName = (id: string) => st.plans.find((p) => p.id === id)?.name || id;
+  const orgs = st.orgs.map((o) => ({ ...o, createdBy: o.createdBy || staffEmail(o.accountOwnerStaffId) }));
+  const subOrgs = st.subOrgs.map((s) => ({ ...s, createdBy: s.createdBy || (s.isDefault ? 'system (org created)' : staffEmail(orgById.get(s.orgId)?.accountOwnerStaffId || '')) }));
+  const users = st.users.map((u, i) => {
+    if (u.createdAt) return u;
+    const o = orgById.get(u.orgId);
+    const sub = st.subOrgs.find((s) => s.id === u.subOrgId);
+    const base = sub?.createdAt || o?.createdAt || '2026-06-01';
+    const first = u.role === 'org_admin' && sub?.isDefault;
+    return {
+      ...u,
+      createdAt: first ? base : addDaysFrom(base, 1 + (i % 9)),
+      createdBy: first ? staffEmail(o?.accountOwnerStaffId || '') : i % 3 === 0 ? staffEmail(o?.accountOwnerStaffId || '') : 'org admin (invite)',
+    };
+  });
+  // Plan journeys for the core orgs; everyone else has been on their current plan since creation.
+  const journeys: Record<string, { planId: string; from: string; by: string; reason: string }[]> = {
+    '1001': [
+      { planId: 'plan_trial', from: '2026-06-14', by: 'meera@cognilix.ai', reason: 'Pilot on OMT acceptance' },
+      { planId: 'plan_moglix_ent', from: '2026-06-28', by: 'rushil@cognilix.ai', reason: 'Signed 12-month enterprise subscription' },
+    ],
+    '1002': [
+      { planId: 'plan_pi_uat', from: '2026-11-18', by: 'meera@cognilix.ai', reason: 'PI UAT week' },
+      { planId: 'plan_pi_phase1', from: '2026-11-25', by: 'rushil@cognilix.ai', reason: 'SOW v1.2 Phase 1 signed' },
+    ],
+    '1005': [
+      { planId: 'plan_trial', from: '2026-08-09', by: 'kabir@cognilix.ai', reason: 'Receivables pilot' },
+      { planId: 'plan_pi_monthly', from: '2026-08-16', by: 'kabir@cognilix.ai', reason: 'Converted to monthly' },
+    ],
+  };
+  const planHistory: import('./models').PlanHistoryEntry[] = [];
+  for (const o of orgs) {
+    const steps = journeys[o.id] || [{ planId: o.planId, from: o.createdAt, by: o.createdBy!, reason: 'Plan at creation' }];
+    steps.forEach((s, i) => planHistory.push({
+      id: `ph_${o.id}_${i}`, orgId: o.id, planId: s.planId, planName: planName(s.planId),
+      from: s.from, to: steps[i + 1]?.from ?? null, by: s.by, reason: s.reason,
+    }));
+  }
+  return { ...st, orgs, subOrgs, users, planHistory };
+}
+
+function addDaysFrom(isoDate: string, days: number): string {
+  const d = new Date(isoDate.slice(0, 10) + 'T00:00:00');
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function createSeedState(): AdminState {
   const now = Date.now();
   const iso = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString();

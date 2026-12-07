@@ -23,7 +23,7 @@ export function ulid(nowMs = Date.now()): string {
   return timePart + randPart;
 }
 
-export type TypedIdPrefix = 'org' | 'sub' | 'usr' | 'lot' | 'led' | 'apr' | 'aud' | 'job' | 'sv' | 'pln';
+export type TypedIdPrefix = 'org' | 'sub' | 'usr' | 'lot' | 'led' | 'apr' | 'aud' | 'job' | 'sv' | 'pln' | 'ph';
 
 /** Generates a Stripe-style typed ULID identifier (lowercase for URLs & APIs). */
 export function newId(prefix: TypedIdPrefix): string {

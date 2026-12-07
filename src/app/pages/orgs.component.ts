@@ -127,6 +127,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
                   </app-col-filter>
                 </span>
               </th>
+              <th>Created</th>
               <th></th>
             </tr>
           </thead>
@@ -188,12 +189,13 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
                     {{ o.status }}
                   </span>
                 </td>
+                <td class="mono muted" [title]="'by ' + (o.createdBy || '—')">{{ o.createdAt.slice(0, 10) }}</td>
                 <td class="r">
                   <a class="btn btn-sm" [routerLink]="['/orgs', o.id]">Open</a>
                 </td>
               </tr>
             } @empty {
-              <tr><td [attr.colspan]="store.isFull() ? 8 : 6"><div class="empty">No matching organizations.</div></td></tr>
+              <tr><td [attr.colspan]="store.isFull() ? 9 : 7"><div class="empty">No matching organizations.</div></td></tr>
             }
           </tbody>
         </table>
