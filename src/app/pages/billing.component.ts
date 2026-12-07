@@ -1,7 +1,9 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { EnginePreset, MonthlyUsage } from '../data/models';
 import { MockStoreService } from '../data/mock-store.service';
+import { ENGINE_PRESET_LABELS } from '../data/seed';
 import { PagerComponent } from '../shared/pager.component';
 
 @Component({
@@ -12,7 +14,7 @@ import { PagerComponent } from '../shared/pager.component';
     <div class="page-head">
       <div>
         <h1>Billing & Usage</h1>
-        <p>Monthly revenue, vendor costs (Telecom + STT + LLM + TTS), margin, and internal exempt costs.</p>
+        <p>Monthly revenue, vendor costs (Telco + live STS or STT/LLM/TTS + post-call analysis), margin, and internal exempt costs.</p>
       </div>
       <div class="head-actions">
         <select class="sel" style="width:auto" [ngModel]="month()" (ngModelChange)="month.set($event); page.set(0)">
@@ -36,6 +38,37 @@ import { PagerComponent } from '../shared/pager.component';
       <div class="kpi"><div class="kpi-label">Exempt cost</div><div class="kpi-val">{{ store.fmtInr(totals().exCost) }}</div><div class="kpi-sub">{{ store.fmtNum(totals().exMin) }}m internal/support</div></div>
     </div>
 
+    <div class="grid-2" style="margin-bottom:14px; gap:14px">
+      <section class="card card-pad">
+        <h3 style="margin:0 0 8px; font-size:14px">Vendor cost by component ({{ month() }})</h3>
+        @for (c of components(); track c.label) {
+          <div class="bar-row">
+            <span>{{ c.label }}</span>
+            <div class="bar"><div [style.width.%]="c.pct"></div></div>
+            <b class="mono">{{ store.fmtInr(c.value) }}</b>
+          </div>
+        }
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>Cost by engine preset (estimated, MTD)</h3></div>
+        <table class="tbl">
+          <thead><tr><th>Preset</th><th class="r">Agents</th><th class="r">Minutes</th><th class="r">Est. cost</th><th class="r">₹/min</th></tr></thead>
+          <tbody>
+            @for (p of presetMix(); track p.preset) {
+              <tr>
+                <td><span class="pill">{{ presetLabels[p.preset] }}</span></td>
+                <td class="r">{{ p.agents }}</td>
+                <td class="r">{{ store.fmtNum(p.minutes) }}</td>
+                <td class="r"><b>{{ store.fmtInr(p.cost) }}</b></td>
+                <td class="r mono">{{ p.minutes ? '₹' + (p.cost / p.minutes).toFixed(2) : '—' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <div class="muted" style="font-size:11.5px; padding:8px 16px">From each agent's current preset and placeholder rates; Echo does not store the engine per call yet.</div>
+      </section>
+    </div>
+
     <div class="toolbar">
       <input class="inp" [ngModel]="q()" (ngModelChange)="q.set($event); page.set(0)" placeholder="Filter organization…" />
     </div>
@@ -43,7 +76,7 @@ import { PagerComponent } from '../shared/pager.component';
     <div class="card">
       <div class="scroll-x">
         <table class="tbl">
-          <thead><tr><th>Organization</th><th class="r">Paid Min</th><th class="r">Revenue</th><th class="r">Vendor Cost</th><th class="r">Exempt Cost</th><th class="r">Margin</th><th class="r">ROI</th></tr></thead>
+          <thead><tr><th>Organization</th><th class="r">Paid Min</th><th class="r">Revenue</th><th class="r">Telco</th><th class="r">Engine</th><th class="r">Analysis</th><th class="r">Vendor Cost</th><th class="r">Exempt Cost</th><th class="r">Margin</th><th class="r">ROI</th></tr></thead>
           <tbody>
             @for (r of paged(); track r.orgId) {
               @let roi = rowRoi(r);
@@ -51,13 +84,16 @@ import { PagerComponent } from '../shared/pager.component';
                 <td><a class="mono" [routerLink]="['/orgs', r.orgId]">{{ r.orgId }}</a></td>
                 <td class="r">{{ store.fmtNum(r.paidMinutes) }}</td>
                 <td class="r">{{ store.fmtInr(r.revenueInr) }}</td>
+                <td class="r muted">{{ store.fmtInr(r.costTelecomInr) }}</td>
+                <td class="r muted" [title]="(r.costStsInr ? 'STS ' + store.fmtInr(r.costStsInr) : 'STT ' + store.fmtInr(r.costSttInr) + ' · LLM ' + store.fmtInr(r.costLlmInr) + ' · TTS ' + store.fmtInr(r.costTtsInr))">{{ store.fmtInr(engineCost(r)) }} <span class="pill" style="font-size:10px">{{ r.costStsInr ? 'STS' : 'Cascade' }}</span></td>
+                <td class="r muted">{{ store.fmtInr(r.costAnalysisInr || 0) }}</td>
                 <td class="r">{{ store.fmtInr(rowCost(r)) }}</td>
                 <td class="r muted">{{ r.exemptMinutes ? store.fmtNum(r.exemptMinutes) + 'm (' + store.fmtInr(r.exemptCostInr) + ')' : '—' }}</td>
                 <td class="r"><b>{{ rowMargin(r) }}</b></td>
                 <td class="r num"><b [style.color]="roi !== null && roi < 0 ? 'var(--red)' : roi !== null ? 'var(--green)' : ''">{{ roi === null ? '—' : (roi >= 0 ? '+' : '') + roi + '%' }}</b></td>
               </tr>
             } @empty {
-              <tr><td colspan="7"><div class="empty">No billing rows for {{ month() }}.</div></td></tr>
+              <tr><td colspan="10"><div class="empty">No billing rows for {{ month() }}.</div></td></tr>
             }
           </tbody>
         </table>
@@ -65,6 +101,12 @@ import { PagerComponent } from '../shared/pager.component';
       <app-pager [total]="rows().length" [page]="page()" [pageSize]="pageSize()" (pageChange)="page.set($event)" (pageSizeChange)="pageSize.set($event)" />
     </div>
   `,
+  styles: [`
+    .bar-row { display: grid; grid-template-columns: 170px 1fr 90px; gap: 10px; align-items: center; font-size: 12.5px; padding: 4px 0; }
+    .bar-row b { text-align: right; }
+    .bar { height: 8px; background: var(--ds-hover); border-radius: 4px; overflow: hidden; }
+    .bar > div { height: 100%; background: var(--ds-accent, #047857); }
+  `],
 })
 export class BillingComponent {
   readonly store = inject(MockStoreService);
@@ -92,10 +134,40 @@ export class BillingComponent {
     )
   );
 
-  rowCost(r: { costTelecomInr: number; costSttInr: number; costLlmInr: number; costTtsInr: number }): number {
-    return r.costTelecomInr + r.costSttInr + r.costLlmInr + r.costTtsInr;
+  readonly presetLabels = ENGINE_PRESET_LABELS;
+
+  rowCost(r: MonthlyUsage): number {
+    return this.store.vendorCost(r);
   }
-  rowMargin(r: { revenueInr: number; costTelecomInr: number; costSttInr: number; costLlmInr: number; costTtsInr: number; exemptCostInr: number }): string {
+  engineCost(r: MonthlyUsage): number {
+    return r.costSttInr + r.costLlmInr + r.costTtsInr + (r.costStsInr || 0);
+  }
+  readonly components = computed(() => {
+    const t = this.rows().reduce(
+      (a, r) => ({ tel: a.tel + r.costTelecomInr, sts: a.sts + (r.costStsInr || 0), stt: a.stt + r.costSttInr, llm: a.llm + r.costLlmInr, tts: a.tts + r.costTtsInr, ana: a.ana + (r.costAnalysisInr || 0) }),
+      { tel: 0, sts: 0, stt: 0, llm: 0, tts: 0, ana: 0 }
+    );
+    const list = [
+      { label: 'Telco (Ozonetel)', value: t.tel },
+      { label: 'Live STS (Gemini / Grok)', value: t.sts },
+      { label: 'STT', value: t.stt },
+      { label: 'LLM', value: t.llm },
+      { label: 'TTS', value: t.tts },
+      { label: 'Post-call analysis', value: t.ana },
+    ];
+    const max = Math.max(1, ...list.map((c) => c.value));
+    return list.map((c) => ({ ...c, pct: Math.round((c.value / max) * 100) }));
+  });
+  readonly presetMix = computed(() => {
+    const out = new Map<EnginePreset, { preset: EnginePreset; agents: number; minutes: number; cost: number }>();
+    for (const a of this.store.state().agents) {
+      const p = out.get(a.preset) || { preset: a.preset, agents: 0, minutes: 0, cost: 0 };
+      p.agents++; p.minutes += a.minutesMtd; p.cost += this.store.agentCost(a).total;
+      out.set(a.preset, p);
+    }
+    return [...out.values()].sort((x, y) => y.cost - x.cost);
+  });
+  rowMargin(r: MonthlyUsage): string {
     if (!r.revenueInr) {
       // Vendor cost already covers exempt calls for internal/POC orgs; don't add exempt twice.
       const cost = this.rowCost(r);
@@ -107,7 +179,7 @@ export class BillingComponent {
     const t = this.totals();
     return t.rev ? Math.round(((t.rev - t.cost - t.exCost) / t.rev) * 100) + '%' : '—';
   }
-  rowRoi(r: { revenueInr: number; costTelecomInr: number; costSttInr: number; costLlmInr: number; costTtsInr: number; exemptCostInr: number }): number | null {
+  rowRoi(r: MonthlyUsage): number | null {
     const c = this.rowCost(r) + r.exemptCostInr;
     return c ? Math.round(((r.revenueInr - c) / c) * 1000) / 10 : null;
   }
@@ -119,8 +191,8 @@ export class BillingComponent {
   exportCsv(): void {
     this.store.downloadCsv(
       `echo_billing_${this.month()}.csv`,
-      ['Org', 'Month', 'Paid Min', 'Revenue INR', 'Vendor Cost INR', 'Exempt Min', 'Exempt Cost INR'],
-      this.rows().map((r) => [this.store.orgName(r.orgId), r.month, r.paidMinutes, r.revenueInr, this.rowCost(r), r.exemptMinutes, r.exemptCostInr])
+      ['Org', 'Month', 'Paid Min', 'Revenue INR', 'Telco INR', 'STS INR', 'STT INR', 'LLM INR', 'TTS INR', 'Analysis INR', 'Vendor Cost INR', 'Exempt Min', 'Exempt Cost INR'],
+      this.rows().map((r) => [this.store.orgName(r.orgId), r.month, r.paidMinutes, r.revenueInr, r.costTelecomInr, r.costStsInr || 0, r.costSttInr, r.costLlmInr, r.costTtsInr, r.costAnalysisInr || 0, this.rowCost(r), r.exemptMinutes, r.exemptCostInr])
     );
   }
 }

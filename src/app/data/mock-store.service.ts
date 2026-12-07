@@ -1,6 +1,7 @@
 import { Injectable, computed, effect, signal } from '@angular/core';
 import {
   OrgAgent,
+  MonthlyUsage,
   Addon,
   AdminPermission,
   ApprovalItem,
@@ -29,7 +30,7 @@ import {
 import { ANALYSIS_INR_PER_CALL, CUSTOMER_ROLE_LABELS, ENGINE_RATE_INR_PER_MIN, TELCO_RATE_INR_PER_MIN, FEATURE_LABELS, INDEX_STATS, ROLE_LABELS, ROLE_PERMISSIONS, SEED_ADDONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
 import { isPublicEmailDomain, isValidDomain, isValidEmail, newId, newOrgId, newSubOrgId, newUserId, normalizeDomain, normalizeEmail, slugify, ulid } from './ids';
 
-const STORAGE_KEY = 'echo_admin_v10';
+const STORAGE_KEY = 'echo_admin_v11';
 const SSO_KEY = 'echo_admin_sso_staff';
 const RELEASE_KEY = 'echo_admin_release';
 
@@ -681,7 +682,7 @@ export class MockStoreService {
   // --- ROI Analytics ---
   orgRoi(orgId: string, monthsLimit?: number): {
     revenue: number; vendorCost: number; exemptCost: number; cost: number; margin: number; marginPct: number | null; roiPct: number | null;
-    telecom: number; stt: number; llm: number; tts: number;
+    telecom: number; stt: number; llm: number; tts: number; sts: number; analysis: number;
   } {
     let rows = this.state().monthlyUsage.filter((m) => m.orgId === orgId).sort((a, b) => b.month.localeCompare(a.month));
     if (monthsLimit && monthsLimit > 0) {
@@ -695,11 +696,13 @@ export class MockStoreService {
         stt: a.stt + m.costSttInr,
         llm: a.llm + m.costLlmInr,
         tts: a.tts + m.costTtsInr,
+        sts: a.sts + (m.costStsInr || 0),
+        ana: a.ana + (m.costAnalysisInr || 0),
         exCost: a.exCost + m.exemptCostInr,
       }),
-      { rev: 0, tel: 0, stt: 0, llm: 0, tts: 0, exCost: 0 }
+      { rev: 0, tel: 0, stt: 0, llm: 0, tts: 0, sts: 0, ana: 0, exCost: 0 }
     );
-    const vendorCost = agg.tel + agg.stt + agg.llm + agg.tts;
+    const vendorCost = agg.tel + agg.stt + agg.llm + agg.tts + agg.sts + agg.ana;
     const cost = vendorCost + agg.exCost;
     const margin = agg.rev - cost;
     return {
@@ -714,6 +717,8 @@ export class MockStoreService {
       stt: agg.stt,
       llm: agg.llm,
       tts: agg.tts,
+      sts: agg.sts,
+      analysis: agg.ana,
     };
   }
 
@@ -730,7 +735,7 @@ export class MockStoreService {
     let customerCost = 0;
     let internalCost = 0;
     for (const m of rows) {
-      const v = m.costTelecomInr + m.costSttInr + m.costLlmInr + m.costTtsInr + m.exemptCostInr;
+      const v = this.vendorCost(m) + m.exemptCostInr;
       if (internalIds.has(m.orgId)) {
         internalCost += v;
       } else {
@@ -1206,6 +1211,11 @@ export class MockStoreService {
     this.submitChange('plan_assign', orgId, `Assign ${planId} to ${orgId}`,
       [{ field: 'Plan', from: o?.planId || '', to: planId }, { field: 'Effective', from: '', to: effective === 'now' ? 'Immediately' : 'Next cycle' }, { field: 'Access valid until', from: o?.accessValidUntil || 'Perpetual', to: accessValidUntil || 'Plan default' }],
       { planId, effective, accessValidUntil }, reason);
+  }
+
+  /** Vendor cost of a usage row: telco + engine (STS or STT/LLM/TTS) + post-call analysis. */
+  vendorCost(m: MonthlyUsage): number {
+    return m.costTelecomInr + m.costSttInr + m.costLlmInr + m.costTtsInr + (m.costStsInr || 0) + (m.costAnalysisInr || 0);
   }
 
   /** Estimated month-to-date cost of an agent: telco + engine per minute + analysis per call. */

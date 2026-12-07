@@ -69,7 +69,8 @@ import { MockStoreService } from '../data/mock-store.service';
       }
     </div>
 
-    <div class="grid-2" style="margin-bottom:14px">
+    <div [class.grid-2]="store.isFull()" style="margin-bottom:14px">
+      @if (store.isFull()) {
       <section class="card">
         <div class="card-head">
           <h2>Priority alerts</h2>
@@ -93,6 +94,7 @@ import { MockStoreService } from '../data/mock-store.service';
           }
         </div>
       </section>
+      }
 
       <section class="card">
         <div class="card-head">

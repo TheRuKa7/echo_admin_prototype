@@ -477,7 +477,19 @@ export function createSeedState(): AdminState {
       { id: 'led_9', orgId: '1004', kind: 'usage', minutesDelta: -86, amountInr: 0, internalCostInr: 301, actor: 'Voice Runtime', reason: 'Acme pilot batch #1', timestamp: iso(150) },
       { id: 'led_10', orgId: '1005', kind: 'overage_block', minutesDelta: 2000, amountInr: 36000, expiresAt: addDaysIso(-3), actor: 'Auto-top-up', reason: '2x 1,000-min overage blocks applied before cap hit', timestamp: iso(7200) },
     ],
-    monthlyUsage: [...coreMonthly, ...scaleMonthly],
+    monthlyUsage: [...coreMonthly, ...scaleMonthly].map((m) => {
+      // Orgs 1002/1003 run Balanced (Gemini Live STS): engine cost is one STS line, not STT+LLM+TTS.
+      const sts = m.orgId === '1002' || m.orgId === '1003';
+      const engine = m.costSttInr + m.costLlmInr + m.costTtsInr;
+      return {
+        ...m,
+        costSttInr: sts ? 0 : m.costSttInr,
+        costLlmInr: sts ? 0 : m.costLlmInr,
+        costTtsInr: sts ? 0 : m.costTtsInr,
+        costStsInr: sts ? Math.round(engine * 0.8) : 0,
+        costAnalysisInr: Math.round(m.paidMinutes * 0.05),
+      };
+    }),
     retentionPolicies: retPolicies,
     purgeJobs: [
       { id: 'pj_1', orgId: '1003', orgName: 'Cognilix Internal', status: 'completed', itemsDeleted: 412, artifactsSummary: '310 uploads, 102 exports (>30d)', scheduledBy: 'Scheduled Nightly', runAt: iso(1380) },

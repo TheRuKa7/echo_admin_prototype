@@ -1,7 +1,7 @@
 import { Component, HostListener, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { CustomerRole, CustomerUser, OnExpiryAction, Org, OrgAccessPolicy, RetentionPolicy } from '../data/models';
+import { CustomerRole, CustomerUser, MonthlyUsage, OnExpiryAction, Org, OrgAccessPolicy, RetentionPolicy } from '../data/models';
 import { MockStoreService } from '../data/mock-store.service';
 import { ANALYSIS_INR_PER_CALL, CUSTOMER_ROLE_LABELS, ENGINE_PRESET_LABELS, ENGINE_RATE_INR_PER_MIN, TELCO_RATE_INR_PER_MIN, addDaysIso } from '../data/seed';
 import { PagerComponent } from '../shared/pager.component';
@@ -91,11 +91,45 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             </div>
             <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:12px">
               <span>Telecom: <b class="mono">{{ store.fmtInr(roi2.telecom) }}</b></span>
+              <span>STS (live): <b class="mono">{{ store.fmtInr(roi2.sts) }}</b></span>
               <span>STT: <b class="mono">{{ store.fmtInr(roi2.stt) }}</b></span>
               <span>LLM: <b class="mono">{{ store.fmtInr(roi2.llm) }}</b></span>
               <span>TTS: <b class="mono">{{ store.fmtInr(roi2.tts) }}</b></span>
+              <span>Post-call analysis: <b class="mono">{{ store.fmtInr(roi2.analysis) }}</b></span>
               <span>Exempt QA/Internal: <b class="mono">{{ store.fmtInr(roi2.exemptCost) }}</b></span>
             </div>
+          </div>
+        }
+
+        @if (orgAgents().length) {
+          <div class="card" style="margin-bottom:14px">
+            <div class="card-head">
+              <h3>Agent cost (estimated, this month)</h3>
+              <span class="muted" style="font-size:12px">{{ store.fmtInr(agentTotals().cost) }} · {{ store.fmtNum(agentTotals().minutes) }} min</span>
+            </div>
+            <div class="scroll-x">
+              <table class="tbl">
+                <thead><tr><th>Agent ID</th><th>Name</th><th>Engine preset</th><th class="r">Calls</th><th class="r">Minutes</th><th class="r">Telco</th><th class="r">Engine</th><th class="r">Analysis</th><th class="r">Est. cost</th><th class="r">₹/min</th></tr></thead>
+                <tbody>
+                  @for (ag of orgAgents(); track ag.id) {
+                    @let c = store.agentCost(ag);
+                    <tr>
+                      <td class="mono">{{ ag.id }}</td>
+                      <td><b>{{ ag.name }}</b><div class="sec" style="font-size:11.5px">{{ ag.engine }}</div></td>
+                      <td><span class="pill">{{ presetLabels[ag.preset] }}</span></td>
+                      <td class="r">{{ store.fmtNum(ag.callsMtd) }}</td>
+                      <td class="r">{{ store.fmtNum(ag.minutesMtd) }}</td>
+                      <td class="r muted">{{ store.fmtInr(c.telco) }}</td>
+                      <td class="r muted">{{ store.fmtInr(c.engine) }}</td>
+                      <td class="r muted">{{ store.fmtInr(c.analysis) }}</td>
+                      <td class="r"><b>{{ store.fmtInr(c.total) }}</b></td>
+                      <td class="r mono">{{ c.perMin ? '₹' + c.perMin.toFixed(2) : '—' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <div class="muted" style="font-size:11.5px; padding:8px 16px">Estimated from minutes × (telco + the agent's current preset rate) + post-call analysis per call. Echo does not yet store the engine or token usage per call.</div>
           </div>
         }
 
@@ -1077,10 +1111,10 @@ export class OrgDetailComponent {
     this.modal.set(null);
   }
 
-  totalCost(m: { costTelecomInr: number; costSttInr: number; costLlmInr: number; costTtsInr: number }): number {
-    return m.costTelecomInr + m.costSttInr + m.costLlmInr + m.costTtsInr;
+  totalCost(m: MonthlyUsage): number {
+    return this.store.vendorCost(m);
   }
-  marginPct(m: { revenueInr: number; costTelecomInr: number; costSttInr: number; costLlmInr: number; costTtsInr: number; exemptCostInr: number }): string {
+  marginPct(m: MonthlyUsage): string {
     if (!m.revenueInr) return '—';
     return Math.round(((m.revenueInr - this.totalCost(m) - m.exemptCostInr) / m.revenueInr) * 100) + '%';
   }

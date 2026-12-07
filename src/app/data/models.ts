@@ -172,6 +172,10 @@ export interface MonthlyUsage {
   costSttInr: number;
   costLlmInr: number;
   costTtsInr: number;
+  /** Native speech-to-speech engine (Gemini Live / Grok realtime) — replaces STT+LLM+TTS for Balanced agents. */
+  costStsInr?: number;
+  /** Post-call analysis + signal extraction LLM calls. */
+  costAnalysisInr?: number;
   exemptMinutes: number;
   exemptCostInr: number;
   overageBlocks: number;
