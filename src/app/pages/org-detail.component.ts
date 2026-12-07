@@ -98,6 +98,32 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
           </div>
         }
 
+        <div class="card" style="margin-bottom:14px">
+          <div class="card-head">
+            <h3>Sub-Organizations ({{ orgSubOrgs().length }})</h3>
+            @if (store.can('orgs.write')) {
+              <button class="btn btn-sm" (click)="openAddSubOrg()">+ Add sub-org</button>
+            }
+          </div>
+          <div class="scroll-x">
+            <table class="tbl">
+              <thead><tr><th>Sub-Org ID</th><th>Name</th><th class="r">Users</th><th>Status</th></tr></thead>
+              <tbody>
+                @for (s of orgSubOrgs(); track s.id) {
+                  <tr>
+                    <td class="mono">{{ s.id }}</td>
+                    <td>{{ s.name }} @if (s.isDefault) { <span class="pill" style="margin-left:5px; font-size:10.5px">Default</span> }</td>
+                    <td class="r num">{{ subOrgUserCount(s.id) }}</td>
+                    <td><span class="st"><span class="dot" [class.dot-green]="s.status === 'active'" [class.dot-red]="s.status !== 'active'"></span>{{ s.status }}</span></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="4"><div class="empty">No sub-organizations yet.</div></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card card-pad" style="margin-bottom:14px; display:grid; gap:12px">
           <div style="display:flex; justify-content:space-between; align-items:center">
             <h3 style="margin:0; font-size:14px">Org settings</h3>
@@ -194,11 +220,15 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
         <div class="card">
           <div class="scroll-x">
             <table class="tbl">
-              <thead><tr><th>User ID</th><th>Email</th><th>Role</th><th>Scope</th><th>Status</th><th class="r"></th></tr></thead>
+              <thead><tr><th>User ID</th><th>Sub-Org ID</th><th>Email</th><th>Role</th><th>Scope</th><th>Status</th><th class="r"></th></tr></thead>
               <tbody>
                 @for (u of filteredOrgUsers(); track u.id) {
                   <tr>
                     <td><a class="mono" [routerLink]="['/users', u.id]">{{ u.id }}</a></td>
+                    <td>
+                      <span class="mono">{{ u.subOrgId }}</span>
+                      <div class="muted" style="font-size:11px">{{ store.subOrgName(u.subOrgId) }}</div>
+                    </td>
                     <td class="mono">{{ store.maskEmail(u.email) }}</td>
                     <td>{{ store.customerRoleLabel(u.role) }}</td>
                     <td class="sec">{{ u.scope }}</td>
@@ -273,6 +303,32 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
 
         <!-- Seats, Enterprise Features & Add-ons (Full release) -->
         @if (store.isFull()) {
+        <div class="card" style="margin-bottom:14px">
+          <div class="card-head">
+            <h3>Sub-Organizations ({{ orgSubOrgs().length }})</h3>
+            @if (store.can('orgs.write')) {
+              <button class="btn btn-sm" (click)="openAddSubOrg()">+ Add sub-org</button>
+            }
+          </div>
+          <div class="scroll-x">
+            <table class="tbl">
+              <thead><tr><th>Sub-Org ID</th><th>Name</th><th class="r">Users</th><th>Status</th></tr></thead>
+              <tbody>
+                @for (s of orgSubOrgs(); track s.id) {
+                  <tr>
+                    <td class="mono">{{ s.id }}</td>
+                    <td>{{ s.name }} @if (s.isDefault) { <span class="pill" style="margin-left:5px; font-size:10.5px">Default</span> }</td>
+                    <td class="r num">{{ subOrgUserCount(s.id) }}</td>
+                    <td><span class="st"><span class="dot" [class.dot-green]="s.status === 'active'" [class.dot-red]="s.status !== 'active'"></span>{{ s.status }}</span></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="4"><div class="empty">No sub-organizations yet.</div></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card card-pad" style="margin-bottom:14px; display:grid; gap:12px">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">
             <div>
@@ -686,6 +742,11 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
                   <span>Limit reached · Add Extra seats or raise plan limit</span>
                 }
               </div>
+              <div class="field"><label>Sub-organization</label>
+                <select class="sel" [(ngModel)]="uSubOrgId">
+                  @for (s of orgSubOrgs(); track s.id) { <option [value]="s.id">{{ s.id }} — {{ s.name }}</option> }
+                </select>
+              </div>
               <div class="field"><label>Work email</label><input class="inp" [(ngModel)]="uEmail" placeholder="e.g. anita@company.in" /></div>
               <div class="field"><label>Full name</label><input class="inp" [(ngModel)]="uName" placeholder="e.g. Anita Deshmukh" /></div>
               <div class="grid-2" style="gap:10px">
@@ -723,6 +784,24 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             <div class="modal-foot">
               <button class="btn" (click)="modal.set(null)">Cancel</button>
               <button class="btn btn-danger" [disabled]="!mReason.trim()" (click)="submitRemoveUser()">Remove user</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (modal() === 'addSubOrg') {
+        <div class="modal-backdrop" (click)="modal.set(null)">
+          <div class="modal" (click)="$event.stopPropagation()">
+            <div class="modal-head"><h3>Add Sub-Organization · {{ o.name }}</h3><button class="btn btn-sm" (click)="modal.set(null)">×</button></div>
+            <div class="modal-body">
+              <div class="callout" style="font-size:11.5px; padding:7px 10px">
+                <span>Generates the next 6-digit Sub-Org ID under <code class="mono">{{ o.id }}</code> (e.g. <code class="mono">{{ o.id }}02</code>).</span>
+              </div>
+              <div class="field"><label>Sub-organization name</label><input class="inp" [(ngModel)]="newSubOrgName" placeholder="e.g. North Region" /></div>
+            </div>
+            <div class="modal-foot">
+              <button class="btn" (click)="modal.set(null)">Cancel</button>
+              <button class="btn btn-primary" [disabled]="!newSubOrgName.trim()" (click)="submitAddSubOrg(o.id)">Create sub-org</button>
             </div>
           </div>
         </div>
@@ -768,7 +847,7 @@ export class OrgDetailComponent {
 
   orgId = signal('');
   tab = signal<OrgTab>('overview');
-  modal = signal<'assignPlan' | 'extendAccess' | 'unlock' | 'session' | 'lifecycle' | 'addUser' | 'removeUser' | null>(null);
+  modal = signal<'assignPlan' | 'extendAccess' | 'unlock' | 'session' | 'lifecycle' | 'addUser' | 'removeUser' | 'addSubOrg' | null>(null);
   targetUser = signal<CustomerUser | null>(null);
   editing = signal(false);
   editReason = '';
@@ -784,6 +863,8 @@ export class OrgDetailComponent {
   readonly customerRoleLabels = CUSTOMER_ROLE_LABELS;
   uEmail = '';
   uName = '';
+  uSubOrgId = '';
+  newSubOrgName = '';
   uRole: CustomerRole = 'campaign_manager';
   uExternalId = '';
 
@@ -805,10 +886,11 @@ export class OrgDetailComponent {
   mTargetStatus: 'suspended' | 'active' | 'closed' = 'suspended';
 
   readonly org = computed(() => this.store.state().orgs.find((o) => o.id === this.orgId()) || null);
+  readonly orgSubOrgs = computed(() => this.store.orgSubOrgs(this.orgId()));
   readonly orgUsers = computed(() => this.store.state().users.filter((u) => u.orgId === this.orgId()));
   readonly filteredOrgUsers = computed(() => {
     const q = this.userQ().trim().toLowerCase();
-    return this.orgUsers().filter((u) => !q || `${u.name} ${u.email} ${u.role}`.toLowerCase().includes(q));
+    return this.orgUsers().filter((u) => !q || `${u.id} ${u.subOrgId} ${this.store.subOrgName(u.subOrgId)} ${u.name} ${u.email} ${u.role}`.toLowerCase().includes(q));
   });
   readonly activeOwnersCount = computed(() => this.orgUsers().filter((u) => u.active && u.role === 'org_admin').length);
   readonly orgCreditLots = computed(() => this.store.orgCreditLots(this.orgId()));
@@ -903,9 +985,21 @@ export class OrgDetailComponent {
     this.addonReason = '';
   }
 
+  subOrgUserCount(subOrgId: string): number {
+    return this.orgUsers().filter((u) => u.subOrgId === subOrgId).length;
+  }
+  openAddSubOrg(): void {
+    this.newSubOrgName = '';
+    this.modal.set('addSubOrg');
+  }
+  submitAddSubOrg(orgId: string): void {
+    if (this.store.createSubOrg(orgId, this.newSubOrgName)) this.modal.set(null);
+  }
+
   openAddUser(o: Org): void {
     this.uEmail = '';
     this.uName = '';
+    this.uSubOrgId = this.store.defaultSubOrg(o.id)?.id || '';
     this.uRole = 'campaign_manager';
     this.uExternalId = '';
     this.mReason = '';
@@ -913,7 +1007,7 @@ export class OrgDetailComponent {
   }
   submitAddUser(orgId: string): void {
     const ok = this.store.addUserToOrg(
-      { orgId, email: this.uEmail, name: this.uName, role: this.uRole, externalId: this.uExternalId },
+      { orgId, subOrgId: this.uSubOrgId, email: this.uEmail, name: this.uName, role: this.uRole, externalId: this.uExternalId },
       this.mReason
     );
     if (ok !== null || !this.store.isSuperAdmin()) this.modal.set(null);

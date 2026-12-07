@@ -40,7 +40,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
       [views]="orgViews()"
       [activeViewId]="activeViewId()"
       [query]="q()"
-      placeholder="Search org name, domain, 6-digit ID, or tier:paid status:active…"
+      placeholder="Search org name, domain, 4-digit ID, or tier:paid status:active…"
       [activeFiltersCount]="filterChips().length"
       [chips]="filterChips()"
       (queryChange)="q.set($event); activeViewId.set(null); page.set(0)"
@@ -140,7 +140,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
                 }
                 <td>
                   <a class="mono" [routerLink]="['/orgs', o.id]" style="font-weight:600">{{ o.id }}</a>
-                  <div class="muted" style="font-size:11.5px">{{ o.name }} · {{ store.staffEmail(o.accountOwnerStaffId) }}</div>
+                  <div class="muted" style="font-size:11.5px">{{ o.name }} · {{ store.orgSubOrgs(o.id).length }} sub-org{{ store.orgSubOrgs(o.id).length === 1 ? '' : 's' }} · {{ store.staffEmail(o.accountOwnerStaffId) }}</div>
                 </td>
                 <td>
                   <div>{{ store.planName(o.planId) }}</div>
@@ -256,11 +256,22 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
               </div>
               <div class="field"><label>External ID (CRM / automation key, optional)</label><input class="inp mono" [(ngModel)]="newExternalId" placeholder="e.g. sf_001_hindalco" /></div>
               <div class="callout" style="font-size:11.5px; padding:7px 10px">
-                <span>ID preview: <code class="mono">6-digit numeric (e.g. 482910)</code> · slug <code class="mono">{{ previewSlug() }}</code></span>
+                <span>IDs: <code class="mono">Org xxxx</code> → <code class="mono">Sub-org xxxx01</code> → <code class="mono">User xxxx0101</code> · slug <code class="mono">{{ previewSlug() }}</code></span>
               </div>
             } @else {
               <div class="field"><label>Verified email domain</label><input class="inp" [(ngModel)]="newDomain" placeholder="e.g. hindalco.com" /></div>
             }
+            <div style="border-top:1px solid var(--ds-border); padding-top:10px; margin-top:2px; display:grid; gap:10px">
+              <div style="font-size:12px; font-weight:650">
+                Default Sub-Org &amp; Initial Admin User
+                <span class="muted" style="font-weight:400"> (Org xxxx → Sub-org xxxx01 → User xxxx0101)</span>
+              </div>
+              <div class="grid-2" style="gap:10px">
+                <div class="field"><label>Default sub-org name</label><input class="inp" [(ngModel)]="newSubOrgName" placeholder="Default" /></div>
+                <div class="field"><label>Initial admin name</label><input class="inp" [(ngModel)]="newAdminName" placeholder="e.g. Anita Deshmukh" /></div>
+              </div>
+              <div class="field"><label>Initial admin email</label><input class="inp" [(ngModel)]="newAdminEmail" placeholder="e.g. anita@hindalco.com" /></div>
+            </div>
             <div class="grid-2" style="gap:10px">
               <div class="field"><label>Type</label>
                 <select class="sel" [(ngModel)]="newType">
@@ -288,7 +299,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
             }
             <div style="display:flex; gap:8px">
               <button class="btn" (click)="showNew.set(false)">Cancel</button>
-              <button class="btn btn-primary" [disabled]="!newName.trim() || !newDomain.trim()" (click)="submitNew()">Create workspace</button>
+              <button class="btn btn-primary" [disabled]="!newName.trim() || !newDomain.trim() || !newSubOrgName.trim() || !newAdminName.trim() || !newAdminEmail.trim()" (click)="submitNew()">Create workspace</button>
             </div>
           </div>
         </div>
@@ -322,6 +333,9 @@ export class OrgsComponent {
   newDomain = '';
   newSlug = '';
   newExternalId = '';
+  newSubOrgName = 'Default';
+  newAdminName = '';
+  newAdminEmail = '';
   slugEdited = false;
   newType: OrgType = 'customer';
   newPlanId = 'plan_trial';
@@ -504,6 +518,9 @@ export class OrgsComponent {
     this.newDomain = '';
     this.newSlug = '';
     this.newExternalId = '';
+    this.newSubOrgName = 'Default';
+    this.newAdminName = '';
+    this.newAdminEmail = '';
     this.slugEdited = false;
     this.newType = 'trial';
     this.newPlanId = 'plan_trial';
@@ -534,6 +551,9 @@ export class OrgsComponent {
         planId: this.newPlanId,
         ownerStaffId: this.newOwnerId,
         accessValidUntil: this.newType === 'internal' ? null : this.newValidUntil,
+        defaultSubOrgName: this.newSubOrgName.trim() || 'Default',
+        initialUserName: this.newAdminName.trim() || 'Tarun Khanna',
+        initialUserEmail: this.newAdminEmail.trim() || 'tarun@acmelogistics.in',
       },
     };
     navigator.clipboard?.writeText(JSON.stringify(payload, null, 2));
@@ -550,6 +570,9 @@ export class OrgsComponent {
       planId: this.newPlanId,
       ownerStaffId: this.newOwnerId,
       accessValidUntil: this.newValidUntil,
+      defaultSubOrgName: this.newSubOrgName,
+      initialUserName: this.newAdminName,
+      initialUserEmail: this.newAdminEmail,
     });
     if (res) this.showNew.set(false);
   }

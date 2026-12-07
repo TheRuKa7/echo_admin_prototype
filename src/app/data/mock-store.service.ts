@@ -22,12 +22,13 @@ import {
   RetentionPolicy,
   SavedView,
   StaffMember,
+  SubOrg,
   SupportSession,
 } from './models';
 import { ANALYSIS_INR_PER_CALL, CUSTOMER_ROLE_LABELS, ENGINE_RATE_INR_PER_MIN, TELCO_RATE_INR_PER_MIN, FEATURE_LABELS, INDEX_STATS, ROLE_LABELS, ROLE_PERMISSIONS, SEED_ADDONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
-import { isValidDomain, isValidEmail, newId, newOrgId, newUserId, normalizeDomain, normalizeEmail, slugify, ulid } from './ids';
+import { isValidDomain, isValidEmail, newId, newOrgId, newSubOrgId, newUserId, normalizeDomain, normalizeEmail, slugify, ulid } from './ids';
 
-const STORAGE_KEY = 'echo_admin_v8';
+const STORAGE_KEY = 'echo_admin_v9';
 const SSO_KEY = 'echo_admin_sso_staff';
 const RELEASE_KEY = 'echo_admin_release';
 
@@ -284,6 +285,19 @@ export class MockStoreService {
     return this.state().orgs.find((o) => o.id === orgId)?.name || orgId;
   }
 
+  orgSubOrgs(orgId: string): SubOrg[] {
+    return (this.state().subOrgs ?? []).filter((s) => s.orgId === orgId);
+  }
+
+  defaultSubOrg(orgId: string): SubOrg | undefined {
+    const subs = this.orgSubOrgs(orgId);
+    return subs.find((s) => s.isDefault) || subs[0];
+  }
+
+  subOrgName(subOrgId: string): string {
+    return (this.state().subOrgs ?? []).find((s) => s.id === subOrgId)?.name || subOrgId;
+  }
+
   planName(planId: string): string {
     return this.state().plans.find((p) => p.id === planId)?.name || planId;
   }
@@ -381,8 +395,50 @@ export class MockStoreService {
     return o.slug || slugify(o.name);
   }
 
-  // --- Orgs ---
-  createOrg(input: { name: string; domain: string; slug?: string; externalId?: string; type: OrgType; planId: string; ownerStaffId: string; accessValidUntil?: string | null }): Org | null {
+  // --- Sub-Orgs & Orgs ---
+  createSubOrg(orgId: string, name: string): SubOrg | null {
+    if (!this.guard('orgs.write')) return null;
+    const o = this.state().orgs.find((x) => x.id === orgId);
+    if (!o) return null;
+    const cleanName = name.trim();
+    if (!cleanName) {
+      this.notify('Sub-organization name is required', 'err');
+      return null;
+    }
+    const existing = this.state().subOrgs ?? [];
+    if (existing.some((s) => s.orgId === orgId && s.name.toLowerCase() === cleanName.toLowerCase())) {
+      this.notify(`Sub-organization "${cleanName}" already exists`, 'err');
+      return null;
+    }
+    const id = newSubOrgId(orgId, existing.map((s) => s.id));
+    const sub: SubOrg = {
+      id,
+      orgId,
+      name: cleanName,
+      isDefault: existing.filter((s) => s.orgId === orgId).length === 0,
+      status: 'active',
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    this.state.update((st) => ({ ...st, subOrgs: [...(st.subOrgs ?? []), sub] }));
+    this.pushAudit('suborg.created', orgId, `${sub.id} · ${sub.name}`, 'Added sub-organization');
+    this.notify(`Created sub-org "${sub.name}" (${sub.id})`);
+    return sub;
+  }
+
+  createOrg(input: {
+    name: string;
+    domain: string;
+    slug?: string;
+    externalId?: string;
+    type: OrgType;
+    planId: string;
+    ownerStaffId: string;
+    accessValidUntil?: string | null;
+    defaultSubOrgName?: string;
+    initialUserName: string;
+    initialUserEmail: string;
+    initialUserRole?: CustomerRole;
+  }): Org | null {
     if (!this.guard('orgs.write')) return null;
     const name = input.name.trim();
     if (!name) {
@@ -394,6 +450,13 @@ export class MockStoreService {
       this.notify('Enter a valid domain (e.g. acmelogistics.in)', 'err');
       return null;
     }
+    const initialUserName = input.initialUserName.trim();
+    const initialUserEmail = normalizeEmail(input.initialUserEmail);
+    if (!initialUserName || !isValidEmail(initialUserEmail)) {
+      this.notify('Valid initial admin name and email are required', 'err');
+      return null;
+    }
+    const subOrgName = (input.defaultSubOrgName ?? '').trim() || 'Default';
     const extId = input.externalId?.trim() || undefined;
     if (extId) {
       const existingByExt = this.state().orgs.find((o) => o.externalId && o.externalId === extId);
@@ -413,10 +476,13 @@ export class MockStoreService {
     }
     const plan = this.state().plans.find((p) => p.id === input.planId) || this.state().plans[0];
     const id = newOrgId(this.state().orgs.map((o) => o.id));
+    const subOrgId = newSubOrgId(id, (this.state().subOrgs ?? []).map((s) => s.id));
+    const userId = newUserId(subOrgId, this.state().users.map((u) => u.id));
     const status: OrgStatus = input.type === 'trial' ? 'trial' : 'active';
     const validUntil = input.type === 'internal'
       ? null
       : (input.accessValidUntil || (plan.defaultTenureDays ? addDaysIso(plan.defaultTenureDays) : addDaysIso(30)));
+    const createdDate = new Date().toISOString().slice(0, 10);
     const org: Org = {
       id,
       name,
@@ -430,7 +496,7 @@ export class MockStoreService {
       addonIds: [],
       seatLimitOverride: null,
       accountOwnerStaffId: input.ownerStaffId,
-      createdAt: new Date().toISOString().slice(0, 10),
+      createdAt: createdDate,
       accessValidUntil: validUntil,
       onExpiryAction: input.type === 'trial' ? 'suspend_workspace' : plan.overagePolicy === 'allow' ? 'auto_renew' : 'block_dial',
       minutesIncluded: plan.includedMinutes,
@@ -443,6 +509,29 @@ export class MockStoreService {
       failureRate7d: 0,
       lastActivity: new Date().toISOString(),
       lastAdminUnlocked: false,
+    };
+    const defaultSubOrg: SubOrg = {
+      id: subOrgId,
+      orgId: id,
+      name: subOrgName,
+      isDefault: true,
+      status: 'active',
+      createdAt: createdDate,
+    };
+    const initialRole: CustomerRole = input.initialUserRole || 'org_admin';
+    const initialUser: CustomerUser = {
+      id: userId,
+      name: initialUserName,
+      email: initialUserEmail,
+      orgId: id,
+      subOrgId,
+      role: initialRole,
+      scope: 'all',
+      viewPii: true,
+      active: true,
+      mfaEnabled: false,
+      invitePending: true,
+      lastActive: 'Pending',
     };
     const defaultRet: RetentionPolicy = {
       orgId: id, recordingsDays: 90, transcriptsDays: 180, uploadsDays: 30, exportsDays: 30, callOutputsDays: 180,
@@ -462,6 +551,8 @@ export class MockStoreService {
     this.state.update((st) => ({
       ...st,
       orgs: [org, ...st.orgs],
+      subOrgs: [defaultSubOrg, ...(st.subOrgs ?? [])],
+      users: [initialUser, ...st.users],
       creditLots: [initLot, ...st.creditLots],
       retentionPolicies: [...st.retentionPolicies, defaultRet],
       ledger: [
@@ -479,8 +570,13 @@ export class MockStoreService {
         ...st.ledger,
       ],
     }));
-    this.pushAudit('org.created', id, `${org.name} (slug=${slug}${extId ? ', ext=' + extId : ''})`, `Plan ${plan.name}, valid until ${validUntil || 'Unlimited'}`);
-    this.notify(`Created "${org.name}" (${id})`);
+    this.pushAudit(
+      'org.created',
+      id,
+      `${org.name} (sub-org=${subOrgId}, user=${userId}, slug=${slug}${extId ? ', ext=' + extId : ''})`,
+      `Plan ${plan.name}, valid until ${validUntil || 'Unlimited'}`
+    );
+    this.notify(`Created "${org.name}" (${id}) with sub-org ${subOrgId} & admin ${userId}`);
     return org;
   }
 
@@ -855,7 +951,7 @@ export class MockStoreService {
       case 'user_status':
         return this.applyUserActive(p['userId'], p['active'], reason);
       case 'user_add':
-        return this.applyUserAdd(orgId, p as { email: string; name: string; role: CustomerRole; externalId?: string }, reason);
+        return this.applyUserAdd(orgId, p as { email: string; name: string; role: CustomerRole; subOrgId?: string; externalId?: string }, reason);
       case 'user_remove':
         return this.applyUserRemove(p['userId'], reason);
     }
@@ -947,7 +1043,7 @@ export class MockStoreService {
       [{ field: 'Status', from: u.active ? 'Active' : 'Inactive', to: u.active ? 'Inactive' : 'Active' }], { userId, active: !u.active }, reason);
   }
 
-  addUserToOrg(input: { orgId: string; email: string; name: string; role: CustomerRole; externalId?: string }, reason: string): CustomerUser | null {
+  addUserToOrg(input: { orgId: string; subOrgId?: string; email: string; name: string; role: CustomerRole; externalId?: string }, reason: string): CustomerUser | null {
     if (!this.guard('users.write')) return null;
     const org = this.state().orgs.find((o) => o.id === input.orgId);
     if (!org) return null;
@@ -957,6 +1053,8 @@ export class MockStoreService {
       this.notify('Valid full name and email are required', 'err');
       return null;
     }
+    const subs = this.orgSubOrgs(org.id);
+    const resolvedSubOrgId = (input.subOrgId && subs.some((s) => s.id === input.subOrgId) ? input.subOrgId : this.defaultSubOrg(org.id)?.id) ?? `${org.id}01`;
     const extId = input.externalId?.trim() || undefined;
     if (extId) {
       const existingExt = this.state().users.find((u) => u.orgId === org.id && u.externalId === extId);
@@ -983,21 +1081,24 @@ export class MockStoreService {
     this.submitChange(
       'user_add',
       org.id,
-      `Add ${email} as ${this.customerRoleLabel(input.role)} to ${org.id}`,
-      [{ field: 'Member', from: `${used}/${limit ?? '∞'} seats`, to: `${email} (${this.customerRoleLabel(input.role)})` }],
-      { email, name, role: input.role, externalId: extId },
+      `Add ${email} as ${this.customerRoleLabel(input.role)} to ${resolvedSubOrgId}`,
+      [{ field: 'Member', from: `${used}/${limit ?? '∞'} seats`, to: `${email} (${this.customerRoleLabel(input.role)} · ${resolvedSubOrgId})` }],
+      { email, name, role: input.role, subOrgId: resolvedSubOrgId, externalId: extId },
       reason
     );
     return this.state().users.find((u) => u.orgId === org.id && normalizeEmail(u.email) === email) ?? null;
   }
 
-  private applyUserAdd(orgId: string, p: { email: string; name: string; role: CustomerRole; externalId?: string }, reason: string): void {
+  private applyUserAdd(orgId: string, p: { email: string; name: string; role: CustomerRole; subOrgId?: string; externalId?: string }, reason: string): void {
+    const subs = this.orgSubOrgs(orgId);
+    const subOrgId = (p.subOrgId && subs.some((s) => s.id === p.subOrgId) ? p.subOrgId : this.defaultSubOrg(orgId)?.id) ?? `${orgId}01`;
     const newUser: CustomerUser = {
-      id: newUserId(orgId, this.state().users.map((u) => u.id)),
+      id: newUserId(subOrgId, this.state().users.map((u) => u.id)),
       externalId: p.externalId,
       name: p.name,
       email: p.email,
       orgId,
+      subOrgId,
       role: p.role,
       scope: 'all',
       viewPii: p.role === 'org_admin',
@@ -1007,8 +1108,8 @@ export class MockStoreService {
       lastActive: 'Pending',
     };
     this.state.update((st) => ({ ...st, users: [newUser, ...st.users] }));
-    this.pushAudit('user.added', orgId, `${newUser.email} (${newUser.role}, ${newUser.id})`, reason);
-    this.notify(`Added ${newUser.email} to ${this.orgName(orgId)}`);
+    this.pushAudit('user.added', orgId, `${newUser.email} (${newUser.role}, sub=${subOrgId}, id=${newUser.id})`, reason);
+    this.notify(`Added ${newUser.email} (${newUser.id}) to ${this.orgName(orgId)}`);
   }
 
   removeUserFromOrg(userId: string, reason: string): boolean {

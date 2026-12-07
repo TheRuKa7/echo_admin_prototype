@@ -30,6 +30,7 @@ import { ALL_PERMISSION_META, CUSTOMER_ROLE_ACCESS, CUSTOMER_ROLE_LABELS, ROLE_L
         <div class="card card-pad" style="display:grid; gap:10px">
           <h3 style="margin:0; font-size:14px">Membership</h3>
           <div class="kv"><span>Org ID</span><a class="mono" [routerLink]="['/orgs', u.orgId]">{{ u.orgId }}</a></div>
+          <div class="kv"><span>Sub-Org ID</span><span class="mono">{{ u.subOrgId }} · {{ store.subOrgName(u.subOrgId) }}</span></div>
           <div class="kv"><span>Org type</span><span>{{ orgTier() }}</span></div>
           <div class="kv"><span>Role</span><b>{{ customerLabels[u.role] }}</b></div>
           <div class="kv"><span>Access</span><span class="sec">{{ roleAccess[u.role] }}</span></div>
@@ -66,10 +67,10 @@ import { ALL_PERMISSION_META, CUSTOMER_ROLE_ACCESS, CUSTOMER_ROLE_LABELS, ROLE_L
         <div class="card" style="margin-top:14px">
           <div class="card-head"><h3>Other memberships of this email</h3></div>
           <table class="tbl">
-            <thead><tr><th>User ID</th><th>Org ID</th><th>Role</th></tr></thead>
+            <thead><tr><th>User ID</th><th>Org ID</th><th>Sub-Org ID</th><th>Role</th></tr></thead>
             <tbody>
               @for (m of otherMemberships(); track m.id) {
-                <tr><td><a class="mono" [routerLink]="['/users', m.id]">{{ m.id }}</a></td><td class="mono">{{ m.orgId }}</td><td>{{ customerLabels[m.role] }}</td></tr>
+                <tr><td><a class="mono" [routerLink]="['/users', m.id]">{{ m.id }}</a></td><td class="mono">{{ m.orgId }}</td><td class="mono">{{ m.subOrgId }}</td><td>{{ customerLabels[m.role] }}</td></tr>
               }
             </tbody>
           </table>

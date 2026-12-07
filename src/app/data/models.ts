@@ -79,6 +79,15 @@ export interface Org {
   lastAdminUnlocked: boolean;
 }
 
+export interface SubOrg {
+  id: string; // 6-digit numeric: <4-digit orgId><2-digit seq>
+  orgId: string; // 4-digit parent orgId
+  name: string;
+  isDefault: boolean;
+  status: 'active' | 'inactive';
+  createdAt: string;
+}
+
 export interface Plan {
   id: string;
   name: string;
@@ -120,6 +129,7 @@ export interface CustomerUser {
   name: string;
   email: string;
   orgId: string;
+  subOrgId: string;
   role: CustomerRole;
   scope: 'all' | string;
   viewPii: boolean;
@@ -324,6 +334,7 @@ export interface FeatureFlag {
 
 export interface AdminState {
   orgs: Org[];
+  subOrgs: SubOrg[];
   plans: Plan[];
   addons?: Addon[];
   creditLots: CreditLot[];

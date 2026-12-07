@@ -113,7 +113,7 @@ import { OrgPickerComponent } from '../shared/org-picker.component';
 export class SupportSessionsComponent {
   readonly store = inject(MockStoreService);
   showStart = signal(false);
-  orgId = signal('100002');
+  orgId = signal('1002');
 
   reason = '';
   durationMin: 15 | 30 | 60 = 30;

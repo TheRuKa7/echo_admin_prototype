@@ -16,7 +16,7 @@ import { MockStoreService } from '../data/mock-store.service';
               class="cmdk-inp"
               [ngModel]="q()"
               (ngModelChange)="q.set($event)"
-              placeholder="Jump to org, email, 9-digit user ID, or type o: / u: / > action…"
+              placeholder="Jump to 4-digit org, 6-digit sub-org, 8-digit user ID, or email…"
               autofocus
             />
             <span class="pill" style="font-size:10.5px">ESC</span>
@@ -174,7 +174,7 @@ export class CommandPaletteComponent {
     if (raw.startsWith('o:') || raw.startsWith('>')) return [];
     const query = raw.startsWith('u:') ? raw.slice(2).trim() : raw;
     if (!query && !raw.startsWith('u:')) return [];
-    return this.store.state().users.filter((u) => !query || `${u.id} ${u.email} ${u.name} ${u.orgId}`.toLowerCase().includes(query)).slice(0, 6);
+    return this.store.state().users.filter((u) => !query || `${u.id} ${u.email} ${u.name} ${u.orgId} ${u.subOrgId}`.toLowerCase().includes(query)).slice(0, 6);
   });
 
   readonly matchedPages = computed(() => {

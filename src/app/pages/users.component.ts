@@ -53,7 +53,7 @@ interface UserRow {
     >
       <div class="field">
         <label>Org ID</label>
-        <input class="inp" [ngModel]="fOrg()" (ngModelChange)="fOrg.set($event); page.set(0)" placeholder="6-digit org ID (e.g. 100001)" />
+        <input class="inp" [ngModel]="fOrg()" (ngModelChange)="fOrg.set($event); page.set(0)" placeholder="4-digit org ID (e.g. 1001)" />
       </div>
       <div class="field">
         <label>Org type</label>
@@ -107,7 +107,7 @@ interface UserRow {
               @if (store.isFull()) {
                 <th style="width:32px"><input type="checkbox" [checked]="allPagedSelected()" (change)="toggleAllPaged()" title="Select page rows" /></th>
               }
-              <th>User ID</th><th>Email</th><th>Org ID</th><th>Org type</th><th>Plan status</th><th>Role</th><th>Status</th>
+              <th>User ID</th><th>Email</th><th>Org ID</th><th>Sub-Org ID</th><th>Org type</th><th>Plan status</th><th>Role</th><th>Status</th>
             </tr>
           </thead>
           <tbody>
@@ -122,6 +122,7 @@ interface UserRow {
                   @if (!r.u.mfaEnabled) { <span class="pill pill-amber" style="margin-left:4px; font-size:10px">No MFA</span> }
                 </td>
                 <td><a class="mono" [routerLink]="['/orgs', r.u.orgId]">{{ r.u.orgId }}</a></td>
+                <td class="mono">{{ r.u.subOrgId }}</td>
                 <td><span class="pill" [class.pill-indigo]="r.orgKind === 'internal'">{{ r.orgKind }}</span></td>
                 <td><span class="pill" [class.pill-green]="r.tier === 'paid'" [class.pill-amber]="r.tier === 'trial'">{{ r.tier }}</span></td>
                 <td>{{ roleLabels[r.u.role] }}</td>
@@ -130,7 +131,7 @@ interface UserRow {
                 </td>
               </tr>
             } @empty {
-              <tr><td [attr.colspan]="store.isFull() ? 8 : 7"><div class="empty">No users match these filters.</div></td></tr>
+              <tr><td [attr.colspan]="store.isFull() ? 9 : 8"><div class="empty">No users match these filters.</div></td></tr>
             }
           </tbody>
         </table>
@@ -223,7 +224,7 @@ export class UsersComponent {
     const has = (v: string, q: string) => !q.trim() || v.toLowerCase().includes(q.trim().toLowerCase());
     const { tokens, text } = this.store.parseQuery(this.q());
     return this.rows().filter((r) => {
-      if (!has(r.u.orgId, this.fOrg())) return false;
+      if (this.fOrg().trim() && !has(r.u.orgId, this.fOrg()) && !has(r.u.subOrgId, this.fOrg())) return false;
       if (this.fKind() && r.orgKind !== this.fKind()) return false;
       if (this.fTier() && r.tier !== this.fTier()) return false;
       if (this.fRole() && r.u.role !== this.fRole()) return false;
@@ -235,9 +236,9 @@ export class UsersComponent {
       if (tokens['role'] && r.u.role !== tokens['role']) return false;
       if (tokens['tier'] && r.tier !== tokens['tier']) return false;
       if (tokens['status'] && r.status !== tokens['status']) return false;
-      if (tokens['org'] && !r.u.orgId.toLowerCase().includes(tokens['org'])) return false;
+      if (tokens['org'] && !r.u.orgId.toLowerCase().includes(tokens['org']) && !r.u.subOrgId.toLowerCase().includes(tokens['org'])) return false;
       if (tokens['domain'] && !r.u.email.toLowerCase().includes(tokens['domain'])) return false;
-      if (text && !`${r.u.id} ${r.u.name} ${r.u.email} ${r.u.orgId}`.toLowerCase().includes(text)) return false;
+      if (text && !`${r.u.id} ${r.u.name} ${r.u.email} ${r.u.orgId} ${r.u.subOrgId}`.toLowerCase().includes(text)) return false;
       return true;
     });
   });
@@ -314,8 +315,8 @@ export class UsersComponent {
   exportCsv(list: UserRow[], filename: string): void {
     this.store.downloadCsv(
       filename,
-      ['User ID', 'Name', 'Email', 'Org ID', 'Org Kind', 'Tier', 'Role', 'MFA', 'Status'],
-      list.map((r) => [r.u.id, r.u.name, r.u.email, r.u.orgId, r.orgKind, r.tier, this.roleLabels[r.u.role], r.u.mfaEnabled, r.status])
+      ['User ID', 'Name', 'Email', 'Org ID', 'Sub-Org ID', 'Org Kind', 'Tier', 'Role', 'MFA', 'Status'],
+      list.map((r) => [r.u.id, r.u.name, r.u.email, r.u.orgId, r.u.subOrgId, r.orgKind, r.tier, this.roleLabels[r.u.role], r.u.mfaEnabled, r.status])
     );
   }
 
