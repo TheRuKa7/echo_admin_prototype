@@ -66,7 +66,7 @@ import { MockStoreService } from '../data/mock-store.service';
             >
               <div>
                 <b class="mono">{{ o.id }}</b>
-                <div class="muted" style="font-size:11px">{{ o.domains[0] }} · {{ o.id }}</div>
+                <div class="muted" style="font-size:11px">{{ o.domains[0] || 'Email-only' }} · {{ o.id }}</div>
               </div>
               <span class="pill" style="font-size:10.5px">{{ o.type }}</span>
             </button>

@@ -107,6 +107,27 @@ export function normalizeDomain(domain: string): string {
     .replace(/\.+$/, '');
 }
 
+export const PUBLIC_EMAIL_DOMAINS = new Set([
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'yahoo.co.in',
+  'outlook.com',
+  'hotmail.com',
+  'live.com',
+  'icloud.com',
+  'me.com',
+  'proton.me',
+  'protonmail.com',
+  'rediffmail.com',
+  'zoho.com',
+  'aol.com',
+]);
+
+export function isPublicEmailDomain(domain: string): boolean {
+  return PUBLIC_EMAIL_DOMAINS.has(normalizeDomain(domain));
+}
+
 export function isValidDomain(domain: string): boolean {
   const clean = normalizeDomain(domain);
   return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(clean);

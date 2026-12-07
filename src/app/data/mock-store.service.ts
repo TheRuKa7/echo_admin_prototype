@@ -14,6 +14,7 @@ import {
   LedgerEntry,
   OnExpiryAction,
   Org,
+  OrgAccessPolicy,
   OrgSegment,
   OrgStatus,
   OrgType,
@@ -26,9 +27,9 @@ import {
   SupportSession,
 } from './models';
 import { ANALYSIS_INR_PER_CALL, CUSTOMER_ROLE_LABELS, ENGINE_RATE_INR_PER_MIN, TELCO_RATE_INR_PER_MIN, FEATURE_LABELS, INDEX_STATS, ROLE_LABELS, ROLE_PERMISSIONS, SEED_ADDONS, addDaysIso, calendarDaysUntil, createSeedState } from './seed';
-import { isValidDomain, isValidEmail, newId, newOrgId, newSubOrgId, newUserId, normalizeDomain, normalizeEmail, slugify, ulid } from './ids';
+import { isPublicEmailDomain, isValidDomain, isValidEmail, newId, newOrgId, newSubOrgId, newUserId, normalizeDomain, normalizeEmail, slugify, ulid } from './ids';
 
-const STORAGE_KEY = 'echo_admin_v9';
+const STORAGE_KEY = 'echo_admin_v10';
 const SSO_KEY = 'echo_admin_sso_staff';
 const RELEASE_KEY = 'echo_admin_release';
 
@@ -427,7 +428,9 @@ export class MockStoreService {
 
   createOrg(input: {
     name: string;
-    domain: string;
+    domain?: string;
+    accessPolicy?: OrgAccessPolicy;
+    ssoMode?: Org['ssoMode'];
     slug?: string;
     externalId?: string;
     type: OrgType;
@@ -445,10 +448,19 @@ export class MockStoreService {
       this.notify('Organization name is required', 'err');
       return null;
     }
-    const cleanDomain = normalizeDomain(input.domain);
-    if (!isValidDomain(cleanDomain)) {
-      this.notify('Enter a valid domain (e.g. acmelogistics.in)', 'err');
-      return null;
+    const accessPolicy: OrgAccessPolicy = input.accessPolicy ?? 'email_only';
+    let domains: string[] = [];
+    if (accessPolicy === 'domain_verified') {
+      const cleanDomain = normalizeDomain(input.domain || '');
+      if (!isValidDomain(cleanDomain)) {
+        this.notify('Enter a valid domain (e.g. acmelogistics.in)', 'err');
+        return null;
+      }
+      if (isPublicEmailDomain(cleanDomain)) {
+        this.notify(`Public domain (${cleanDomain}) cannot be granted full-org access. Use Email-only access instead.`, 'err');
+        return null;
+      }
+      domains = [cleanDomain];
     }
     const initialUserName = input.initialUserName.trim();
     const initialUserEmail = normalizeEmail(input.initialUserEmail);
@@ -483,15 +495,17 @@ export class MockStoreService {
       ? null
       : (input.accessValidUntil || (plan.defaultTenureDays ? addDaysIso(plan.defaultTenureDays) : addDaysIso(30)));
     const createdDate = new Date().toISOString().slice(0, 10);
+    const ssoMode: Org['ssoMode'] = input.ssoMode ?? (accessPolicy === 'domain_verified' ? 'Google Workspace' : 'Email + OTP');
     const org: Org = {
       id,
       name,
       slug,
       externalId: extId,
-      domains: [cleanDomain],
+      accessPolicy,
+      domains,
       type: input.type,
       status,
-      ssoMode: 'Google Workspace',
+      ssoMode,
       planId: plan.id,
       addonIds: [],
       seatLimitOverride: null,
@@ -573,7 +587,7 @@ export class MockStoreService {
     this.pushAudit(
       'org.created',
       id,
-      `${org.name} (sub-org=${subOrgId}, user=${userId}, slug=${slug}${extId ? ', ext=' + extId : ''})`,
+      `${org.name} (policy=${accessPolicy}, sub-org=${subOrgId}, user=${userId}, slug=${slug}${extId ? ', ext=' + extId : ''})`,
       `Plan ${plan.name}, valid until ${validUntil || 'Unlimited'}`
     );
     this.notify(`Created "${org.name}" (${id}) with sub-org ${subOrgId} & admin ${userId}`);
@@ -761,7 +775,7 @@ export class MockStoreService {
     this.notify(`Access extended to ${newDate}`);
   }
 
-  private applyOrgSettings(orgId: string, patch: { domains?: string[]; ssoMode?: Org['ssoMode']; accountOwnerStaffId?: string; status?: OrgStatus }, reason: string): void {
+  private applyOrgSettings(orgId: string, patch: { accessPolicy?: OrgAccessPolicy; domains?: string[]; ssoMode?: Org['ssoMode']; accountOwnerStaffId?: string; status?: OrgStatus }, reason: string): void {
     this.state.update((st) => ({
       ...st,
       orgs: st.orgs.map((o) => (o.id === orgId ? { ...o, ...patch } : o)),
@@ -1008,23 +1022,57 @@ export class MockStoreService {
       { accessValidUntil: newDate, onExpiryAction }, reason);
   }
 
-  updateOrgSettings(orgId: string, patch: { domains?: string[]; ssoMode?: Org['ssoMode']; accountOwnerStaffId?: string; status?: OrgStatus }, reason: string): void {
+  updateOrgSettings(orgId: string, patch: { accessPolicy?: OrgAccessPolicy; domains?: string[]; ssoMode?: Org['ssoMode']; accountOwnerStaffId?: string; status?: OrgStatus }, reason: string): void {
     if (!this.guard('orgs.write')) return;
     const o = this.state().orgs.find((x) => x.id === orgId);
     if (!o) return;
+    const nextPolicy: OrgAccessPolicy = patch.accessPolicy ?? o.accessPolicy;
+    const normalizedPatch: typeof patch = { ...patch };
+    if (patch.accessPolicy !== undefined || patch.domains !== undefined) {
+      if (nextPolicy === 'email_only') {
+        normalizedPatch.domains = [];
+      } else {
+        const cleaned = (patch.domains ?? o.domains).map(normalizeDomain).filter(Boolean);
+        if (!cleaned.length) {
+          this.notify('At least one verified corporate domain is required', 'err');
+          return;
+        }
+        for (const d of cleaned) {
+          if (!isValidDomain(d)) {
+            this.notify(`Invalid domain: ${d}`, 'err');
+            return;
+          }
+          if (isPublicEmailDomain(d)) {
+            this.notify(`Public domain (${d}) cannot be granted full-org access. Use Email-only access instead.`, 'err');
+            return;
+          }
+        }
+        normalizedPatch.domains = cleaned;
+      }
+      normalizedPatch.accessPolicy = nextPolicy;
+    }
     const diff: ApprovalItem['diff'] = [];
-    if (patch.status && patch.status !== o.status) diff.push({ field: 'Status', from: o.status, to: patch.status });
-    if (patch.ssoMode && patch.ssoMode !== o.ssoMode) diff.push({ field: 'Login mode', from: o.ssoMode, to: patch.ssoMode });
-    if (patch.accountOwnerStaffId && patch.accountOwnerStaffId !== o.accountOwnerStaffId)
-      diff.push({ field: 'Account owner', from: this.staffEmail(o.accountOwnerStaffId), to: this.staffEmail(patch.accountOwnerStaffId) });
-    if (patch.domains && patch.domains.join(',') !== o.domains.join(',')) diff.push({ field: 'Domains', from: o.domains.join(', '), to: patch.domains.join(', ') });
+    if (normalizedPatch.status && normalizedPatch.status !== o.status) diff.push({ field: 'Status', from: o.status, to: normalizedPatch.status });
+    if (normalizedPatch.accessPolicy && normalizedPatch.accessPolicy !== o.accessPolicy)
+      diff.push({
+        field: 'Access policy',
+        from: o.accessPolicy === 'domain_verified' ? 'Verified domains' : 'Invited emails only',
+        to: normalizedPatch.accessPolicy === 'domain_verified' ? 'Verified domains' : 'Invited emails only',
+      });
+    if (normalizedPatch.ssoMode && normalizedPatch.ssoMode !== o.ssoMode) diff.push({ field: 'Login mode', from: o.ssoMode, to: normalizedPatch.ssoMode });
+    if (normalizedPatch.accountOwnerStaffId && normalizedPatch.accountOwnerStaffId !== o.accountOwnerStaffId)
+      diff.push({ field: 'Account owner', from: this.staffEmail(o.accountOwnerStaffId), to: this.staffEmail(normalizedPatch.accountOwnerStaffId) });
+    if (normalizedPatch.domains && normalizedPatch.domains.join(',') !== o.domains.join(','))
+      diff.push({ field: 'Domains', from: o.domains.join(', ') || 'None', to: normalizedPatch.domains.join(', ') || 'None' });
     if (!diff.length) {
       this.notify('Nothing changed');
       return;
     }
-    const kind: ChangeKind = patch.status ? 'org_status' : 'org_settings';
-    const summary = patch.status ? `${patch.status === 'active' ? 'Reactivate' : patch.status === 'suspended' ? 'Suspend' : 'Close'} ${orgId}` : `Update settings of ${orgId}`;
-    this.submitChange(kind, orgId, summary, diff, patch, reason);
+    const kind: ChangeKind = normalizedPatch.status ? 'org_status' : 'org_settings';
+    const summary = normalizedPatch.status
+      ? `${normalizedPatch.status === 'active' ? 'Reactivate' : normalizedPatch.status === 'suspended' ? 'Suspend' : 'Close'} ${orgId}`
+      : `Update settings of ${orgId}`;
+    this.submitChange(kind, orgId, summary, diff, normalizedPatch, reason);
   }
 
   updateUserRole(userId: string, role: CustomerRole, reason: string): void {
@@ -1075,7 +1123,7 @@ export class MockStoreService {
     }
     const domain = email.split('@')[1] || '';
     const domainMatch = org.domains.some((d) => domain === d.toLowerCase());
-    if (!domainMatch && org.domains.length) {
+    if (org.accessPolicy === 'domain_verified' && !domainMatch && org.domains.length) {
       this.notify(`Note: ${domain} is outside verified domain(s) ${org.domains.join(', ')}`, 'warn');
     }
     this.submitChange(

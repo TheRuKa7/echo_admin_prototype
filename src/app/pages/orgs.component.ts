@@ -1,12 +1,13 @@
 import { Component, HostListener, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { OnExpiryAction, Org, OrgType } from '../data/models';
+import { OnExpiryAction, Org, OrgAccessPolicy, OrgType } from '../data/models';
 import { MockStoreService } from '../data/mock-store.service';
 import { addDaysIso } from '../data/seed';
 import { slugify } from '../data/ids';
 import { PagerComponent } from '../shared/pager.component';
 import { FilterBarComponent, FilterChip } from '../shared/filter-bar.component';
+import { ColumnFilterComponent } from '../shared/column-filter.component';
 
 type QuickChip = 'all' | 'expiring' | 'low' | 'trial' | 'suspended' | 'internal';
 type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
@@ -14,7 +15,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
 @Component({
   selector: 'app-orgs',
   standalone: true,
-  imports: [FormsModule, RouterLink, PagerComponent, FilterBarComponent],
+  imports: [FormsModule, RouterLink, PagerComponent, FilterBarComponent, ColumnFilterComponent],
   template: `
     <div class="page-head">
       <div>
@@ -37,10 +38,11 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
     <app-filter-bar
       allLabel="Views: All ({{ store.state().orgs.length }})"
       [showViews]="store.isFull()"
+      [showFiltersButton]="false"
       [views]="orgViews()"
       [activeViewId]="activeViewId()"
       [query]="q()"
-      placeholder="Search org name, domain, 4-digit ID, or tier:paid status:active…"
+      placeholder="Search org name, 4-digit ID, domain, or tier:paid status:active…"
       [activeFiltersCount]="filterChips().length"
       [chips]="filterChips()"
       (queryChange)="q.set($event); activeViewId.set(null); page.set(0)"
@@ -49,54 +51,6 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
       (removeChip)="removeChip($event)"
       (clearAll)="resetView()"
     >
-      <div class="field">
-        <label>Health</label>
-        <select class="sel" [ngModel]="chip()" (ngModelChange)="setChip($event)">
-          <option value="all">All ({{ store.state().orgs.length }})</option>
-          <option value="expiring">Expiring ≤ 7d ({{ counts().expiring }})</option>
-          <option value="low">Low balance ({{ counts().low }})</option>
-          <option value="trial">Trials ({{ counts().trial }})</option>
-          <option value="suspended">Suspended ({{ counts().suspended }})</option>
-          <option value="internal">Internal ({{ counts().internal }})</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Tier</label>
-        <select class="sel" [ngModel]="fTier()" (ngModelChange)="fTier.set($event); page.set(0)">
-          <option value="">All tiers</option>
-          <option value="paid">Paid</option>
-          <option value="trial">Trial</option>
-          <option value="free">Free</option>
-          <option value="internal">Internal</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Status</label>
-        <select class="sel" [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event); page.set(0)">
-          <option value="">All statuses</option>
-          <option value="active">Active</option>
-          <option value="trial">Trial</option>
-          <option value="suspended">Suspended</option>
-          <option value="closed">Closed</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Plan</label>
-        <select class="sel" [ngModel]="fPlan()" (ngModelChange)="fPlan.set($event); page.set(0)">
-          <option value="">All plans</option>
-          @for (p of store.state().plans; track p.id) { <option [value]="p.id">{{ p.name }}</option> }
-        </select>
-      </div>
-      <div class="field">
-        <label>Workspace type</label>
-        <select class="sel" [ngModel]="fType()" (ngModelChange)="fType.set($event); page.set(0)">
-          <option value="">All types</option>
-          <option value="customer">Customer</option>
-          <option value="trial">Trial</option>
-          <option value="internal">Internal</option>
-        </select>
-      </div>
-
       <select sort class="sel" style="width:auto" [ngModel]="sortBy()" (ngModelChange)="sortBy.set($event); page.set(0)">
         <option value="name">Sort: Name</option>
         <option value="expiry">Sort: Access expiry (soonest)</option>
@@ -115,11 +69,64 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
                 <th style="width:32px"><input type="checkbox" [checked]="allPagedSelected()" (change)="toggleAllPaged()" title="Select page rows" /></th>
                 <th style="width:32px"></th>
               }
-              <th>Organization</th>
-              <th>Plan & Access Tenure</th>
-              <th>Minutes Left</th>
+              <th>
+                <span class="th-flt">
+                  <span>Organization</span>
+                  <app-col-filter #cfOrg label="Organization" [active]="!!fType() || !!fAccessPolicy() || chip() === 'internal'" (clear)="clearOrgCol()">
+                    <div class="cf-sub">Workspace type</div>
+                    <button type="button" class="cf-opt" [class.on]="!fType()" (click)="fType.set(''); page.set(0); cfOrg.close()">All types</button>
+                    <button type="button" class="cf-opt" [class.on]="fType() === 'customer'" (click)="fType.set('customer'); page.set(0); cfOrg.close()">Customer</button>
+                    <button type="button" class="cf-opt" [class.on]="fType() === 'trial'" (click)="fType.set('trial'); page.set(0); cfOrg.close()">Trial</button>
+                    <button type="button" class="cf-opt" [class.on]="fType() === 'internal'" (click)="fType.set('internal'); page.set(0); cfOrg.close()">Internal</button>
+                    <div class="cf-sub" style="margin-top:4px">Auth access</div>
+                    <button type="button" class="cf-opt" [class.on]="!fAccessPolicy()" (click)="fAccessPolicy.set(''); page.set(0); cfOrg.close()">Any access policy</button>
+                    <button type="button" class="cf-opt" [class.on]="fAccessPolicy() === 'email_only'" (click)="fAccessPolicy.set('email_only'); page.set(0); cfOrg.close()">Invited emails only</button>
+                    <button type="button" class="cf-opt" [class.on]="fAccessPolicy() === 'domain_verified'" (click)="fAccessPolicy.set('domain_verified'); page.set(0); cfOrg.close()">Verified org domain</button>
+                  </app-col-filter>
+                </span>
+              </th>
+              <th>
+                <span class="th-flt">
+                  <span>Plan &amp; Access Tenure</span>
+                  <app-col-filter #cfPlan label="Plan & Tenure" [active]="!!fPlan() || !!fTier() || chip() === 'expiring'" (clear)="clearPlanCol()">
+                    <div class="cf-sub">Tier</div>
+                    <button type="button" class="cf-opt" [class.on]="!fTier()" (click)="fTier.set(''); page.set(0); cfPlan.close()">All tiers</button>
+                    @for (t of ['paid', 'trial', 'free', 'internal']; track t) {
+                      <button type="button" class="cf-opt" [class.on]="fTier() === t" (click)="fTier.set(t); page.set(0); cfPlan.close()">{{ t }}</button>
+                    }
+                    <div class="cf-sub" style="margin-top:4px">Plan</div>
+                    <select class="sel" style="font-size:12px; padding:4px 8px" [ngModel]="fPlan()" (ngModelChange)="fPlan.set($event); page.set(0); cfPlan.close()">
+                      <option value="">All plans</option>
+                      @for (p of store.state().plans; track p.id) { <option [value]="p.id">{{ p.name }}</option> }
+                    </select>
+                    <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding:6px 4px 2px; cursor:pointer">
+                      <input type="checkbox" [checked]="chip() === 'expiring'" (change)="setChip(chip() === 'expiring' ? 'all' : 'expiring')" />
+                      Expiring ≤ 7d ({{ counts().expiring }})
+                    </label>
+                  </app-col-filter>
+                </span>
+              </th>
+              <th>
+                <span class="th-flt">
+                  <span>Minutes Left</span>
+                  <app-col-filter #cfBal label="Minutes Left" [active]="chip() === 'low'" (clear)="setChip('all')">
+                    <button type="button" class="cf-opt" [class.on]="chip() !== 'low'" (click)="setChip('all'); cfBal.close()">All balances</button>
+                    <button type="button" class="cf-opt" [class.on]="chip() === 'low'" (click)="setChip('low'); cfBal.close()">Low balance (&lt;20%) ({{ counts().low }})</button>
+                  </app-col-filter>
+                </span>
+              </th>
               <th class="r">Calls (7d)</th>
-              <th>Status</th>
+              <th>
+                <span class="th-flt">
+                  <span>Status</span>
+                  <app-col-filter #cfSt label="Status" [active]="!!fStatus()" (clear)="fStatus.set(''); page.set(0)">
+                    <button type="button" class="cf-opt" [class.on]="!fStatus()" (click)="fStatus.set(''); page.set(0); cfSt.close()">All statuses</button>
+                    @for (st of ['active', 'trial', 'suspended', 'closed']; track st) {
+                      <button type="button" class="cf-opt" [class.on]="fStatus() === st" (click)="fStatus.set(st); page.set(0); cfSt.close()">{{ st }}</button>
+                    }
+                  </app-col-filter>
+                </span>
+              </th>
               <th></th>
             </tr>
           </thead>
@@ -140,7 +147,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
                 }
                 <td>
                   <a class="mono" [routerLink]="['/orgs', o.id]" style="font-weight:600">{{ o.id }}</a>
-                  <div class="muted" style="font-size:11.5px">{{ o.name }} · {{ store.orgSubOrgs(o.id).length }} sub-org{{ store.orgSubOrgs(o.id).length === 1 ? '' : 's' }} · {{ store.staffEmail(o.accountOwnerStaffId) }}</div>
+                  <div class="muted" style="font-size:11.5px">{{ o.name }} · {{ o.accessPolicy === 'domain_verified' && o.domains.length ? o.domains[0] : 'Email-only' }} · {{ store.orgSubOrgs(o.id).length }} sub-org{{ store.orgSubOrgs(o.id).length === 1 ? '' : 's' }} · {{ store.staffEmail(o.accountOwnerStaffId) }}</div>
                 </td>
                 <td>
                   <div>{{ store.planName(o.planId) }}</div>
@@ -249,17 +256,42 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
               <label>Organization name</label>
               <input class="inp" [(ngModel)]="newName" (ngModelChange)="onNewNameChange($event)" placeholder="e.g. Hindalco Packaging" />
             </div>
+            <div class="grid-2" style="gap:10px">
+              <div class="field">
+                <label>Auth access policy</label>
+                <select class="sel" [ngModel]="newAccessPolicy" (ngModelChange)="onAccessPolicyChange($event)">
+                  <option value="email_only">Invited emails only (Default — safer)</option>
+                  <option value="domain_verified">Verified org domain (SSO / domain-wide)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Login method</label>
+                <select class="sel" [(ngModel)]="newSsoMode">
+                  <option value="Email + OTP">Email + OTP</option>
+                  <option value="Google Workspace">Google Workspace</option>
+                  <option value="Microsoft Entra">Microsoft Entra</option>
+                </select>
+              </div>
+            </div>
+            @if (newAccessPolicy === 'domain_verified') {
+              <div class="field">
+                <label>Verified corporate domain</label>
+                <input class="inp" [(ngModel)]="newDomain" placeholder="e.g. hindalco.com" />
+                <small>Only corporate domains you own — public email domains (gmail.com, outlook.com) are blocked.</small>
+              </div>
+            } @else {
+              <div class="callout" style="font-size:11.5px; padding:7px 10px">
+                <span>Only explicitly invited user emails can sign in — no full-domain access granted.</span>
+              </div>
+            }
             @if (store.isFull()) {
               <div class="grid-2" style="gap:10px">
-                <div class="field"><label>Verified domain</label><input class="inp" [(ngModel)]="newDomain" placeholder="e.g. hindalco.com" /></div>
                 <div class="field"><label>URL / API slug</label><input class="inp mono" [(ngModel)]="newSlug" (ngModelChange)="slugEdited = true" placeholder="hindalco-packaging" /></div>
+                <div class="field"><label>External ID (CRM key, optional)</label><input class="inp mono" [(ngModel)]="newExternalId" placeholder="e.g. sf_001_hindalco" /></div>
               </div>
-              <div class="field"><label>External ID (CRM / automation key, optional)</label><input class="inp mono" [(ngModel)]="newExternalId" placeholder="e.g. sf_001_hindalco" /></div>
               <div class="callout" style="font-size:11.5px; padding:7px 10px">
                 <span>IDs: <code class="mono">Org xxxx</code> → <code class="mono">Sub-org xxxx01</code> → <code class="mono">User xxxx0101</code> · slug <code class="mono">{{ previewSlug() }}</code></span>
               </div>
-            } @else {
-              <div class="field"><label>Verified email domain</label><input class="inp" [(ngModel)]="newDomain" placeholder="e.g. hindalco.com" /></div>
             }
             <div style="border-top:1px solid var(--ds-border); padding-top:10px; margin-top:2px; display:grid; gap:10px">
               <div style="font-size:12px; font-weight:650">
@@ -299,7 +331,7 @@ type SortBy = 'name' | 'expiry' | 'balance' | 'calls' | 'roi';
             }
             <div style="display:flex; gap:8px">
               <button class="btn" (click)="showNew.set(false)">Cancel</button>
-              <button class="btn btn-primary" [disabled]="!newName.trim() || !newDomain.trim() || !newSubOrgName.trim() || !newAdminName.trim() || !newAdminEmail.trim()" (click)="submitNew()">Create workspace</button>
+              <button class="btn btn-primary" [disabled]="!newName.trim() || (newAccessPolicy === 'domain_verified' && !newDomain.trim()) || !newSubOrgName.trim() || !newAdminName.trim() || !newAdminEmail.trim()" (click)="submitNew()">Create workspace</button>
             </div>
           </div>
         </div>
@@ -317,6 +349,7 @@ export class OrgsComponent {
   fTier = signal('');
   fStatus = signal('');
   fType = signal('');
+  fAccessPolicy = signal<'' | OrgAccessPolicy>('');
   sortBy = signal<SortBy>('name');
   page = signal(0);
   pageSize = signal(15);
@@ -330,6 +363,8 @@ export class OrgsComponent {
   bulkReason = 'Contract renewal & tenure alignment';
 
   newName = '';
+  newAccessPolicy: OrgAccessPolicy = 'email_only';
+  newSsoMode: Org['ssoMode'] = 'Email + OTP';
   newDomain = '';
   newSlug = '';
   newExternalId = '';
@@ -374,6 +409,7 @@ export class OrgsComponent {
     if (this.fStatus()) out.push({ key: 'status', label: `Status: ${this.fStatus()}` });
     if (this.fPlan()) out.push({ key: 'plan', label: `Plan: ${this.store.planName(this.fPlan())}` });
     if (this.fType()) out.push({ key: 'type', label: `Type: ${this.fType()}` });
+    if (this.fAccessPolicy()) out.push({ key: 'access', label: `Auth: ${this.fAccessPolicy() === 'domain_verified' ? 'Verified domain' : 'Email-only'}` });
     return out;
   });
 
@@ -390,6 +426,7 @@ export class OrgsComponent {
       if (this.fTier() && this.store.orgTier(o) !== this.fTier()) return false;
       if (this.fStatus() && o.status !== this.fStatus()) return false;
       if (this.fType() && o.type !== this.fType()) return false;
+      if (this.fAccessPolicy() && o.accessPolicy !== this.fAccessPolicy()) return false;
       if (tokens['tier'] && this.store.orgTier(o) !== tokens['tier']) return false;
       if (tokens['status'] && o.status !== tokens['status']) return false;
       if (tokens['type'] && o.type !== tokens['type']) return false;
@@ -446,6 +483,26 @@ export class OrgsComponent {
     this.fTier.set('');
     this.fStatus.set('');
     this.fType.set('');
+    this.fAccessPolicy.set('');
+    this.page.set(0);
+  }
+
+  clearOrgCol(): void {
+    this.fType.set('');
+    this.fAccessPolicy.set('');
+    if (this.chip() === 'internal') this.chip.set('all');
+    this.page.set(0);
+  }
+
+  clearPlanCol(): void {
+    this.fPlan.set('');
+    this.fTier.set('');
+    if (this.chip() === 'expiring') this.chip.set('all');
+    this.page.set(0);
+  }
+
+  clearChip(target: QuickChip): void {
+    if (this.chip() === target) this.chip.set('all');
     this.page.set(0);
   }
 
@@ -469,6 +526,7 @@ export class OrgsComponent {
     if (key === 'status') this.fStatus.set('');
     if (key === 'plan') this.fPlan.set('');
     if (key === 'type') this.fType.set('');
+    if (key === 'access') this.fAccessPolicy.set('');
     this.page.set(0);
   }
 
@@ -515,6 +573,8 @@ export class OrgsComponent {
 
   openNew(): void {
     this.newName = '';
+    this.newAccessPolicy = 'email_only';
+    this.newSsoMode = 'Email + OTP';
     this.newDomain = '';
     this.newSlug = '';
     this.newExternalId = '';
@@ -527,6 +587,12 @@ export class OrgsComponent {
     this.newValidUntil = addDaysIso(7);
     this.newOwnerId = this.store.activeStaffId();
     this.showNew.set(true);
+  }
+
+  onAccessPolicyChange(policy: OrgAccessPolicy): void {
+    this.newAccessPolicy = policy;
+    this.newSsoMode = policy === 'domain_verified' ? 'Google Workspace' : 'Email + OTP';
+    if (policy === 'email_only') this.newDomain = '';
   }
 
   onNewNameChange(v: string): void {
@@ -544,7 +610,9 @@ export class OrgsComponent {
       path: '/api/admin/orgs',
       body: {
         name: this.newName.trim() || 'Acme Logistics',
-        domain: this.newDomain.trim() || 'acmelogistics.in',
+        accessPolicy: this.newAccessPolicy,
+        ssoMode: this.newSsoMode,
+        ...(this.newAccessPolicy === 'domain_verified' ? { domain: this.newDomain.trim() || 'acmelogistics.in' } : {}),
         slug: this.previewSlug(),
         ...(this.newExternalId.trim() ? { externalId: this.newExternalId.trim() } : {}),
         type: this.newType,
@@ -563,7 +631,9 @@ export class OrgsComponent {
   submitNew(): void {
     const res = this.store.createOrg({
       name: this.newName,
-      domain: this.newDomain,
+      accessPolicy: this.newAccessPolicy,
+      ssoMode: this.newSsoMode,
+      domain: this.newAccessPolicy === 'domain_verified' ? this.newDomain : undefined,
       slug: this.newSlug,
       externalId: this.newExternalId,
       type: this.newType,

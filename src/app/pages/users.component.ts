@@ -6,6 +6,7 @@ import { MockStoreService } from '../data/mock-store.service';
 import { CUSTOMER_ROLE_LABELS } from '../data/seed';
 import { PagerComponent } from '../shared/pager.component';
 import { FilterBarComponent, FilterChip } from '../shared/filter-bar.component';
+import { ColumnFilterComponent } from '../shared/column-filter.component';
 
 interface UserRow {
   u: CustomerUser;
@@ -17,7 +18,7 @@ interface UserRow {
 @Component({
   selector: 'app-users',
   standalone: true,
-  imports: [FormsModule, RouterLink, PagerComponent, FilterBarComponent],
+  imports: [FormsModule, RouterLink, PagerComponent, FilterBarComponent, ColumnFilterComponent],
   template: `
     <div class="page-head">
       <div>
@@ -39,10 +40,11 @@ interface UserRow {
     <app-filter-bar
       allLabel="Views: All ({{ rows().length }})"
       [showViews]="store.isFull()"
+      [showFiltersButton]="false"
       [views]="userViews()"
       [activeViewId]="activeViewId()"
       [query]="q()"
-      placeholder="Search ID, name, email, or mfa:off role:org_admin status:pending…"
+      placeholder="Search 8-digit ID, name, email, or mfa:off role:org_admin status:pending…"
       [activeFiltersCount]="filterChips().length"
       [chips]="filterChips()"
       (queryChange)="q.set($event); activeViewId.set(null); page.set(0)"
@@ -50,54 +52,7 @@ interface UserRow {
       (saveView)="onSaveView($event)"
       (removeChip)="removeChip($event)"
       (clearAll)="clear()"
-    >
-      <div class="field">
-        <label>Org ID</label>
-        <input class="inp" [ngModel]="fOrg()" (ngModelChange)="fOrg.set($event); page.set(0)" placeholder="4-digit org ID (e.g. 1001)" />
-      </div>
-      <div class="field">
-        <label>Org type</label>
-        <select class="sel" [ngModel]="fKind()" (ngModelChange)="fKind.set($event); page.set(0)">
-          <option value="">All</option>
-          <option value="internal">Internal</option>
-          <option value="customer">Customer</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Plan status</label>
-        <select class="sel" [ngModel]="fTier()" (ngModelChange)="fTier.set($event); page.set(0)">
-          <option value="">All</option>
-          <option value="free">Free</option>
-          <option value="trial">Trial</option>
-          <option value="paid">Paid</option>
-          <option value="internal">Internal</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Role</label>
-        <select class="sel" [ngModel]="fRole()" (ngModelChange)="fRole.set($event); page.set(0)">
-          <option value="">All roles</option>
-          @for (r of roles; track r) { <option [value]="r">{{ roleLabels[r] }}</option> }
-        </select>
-      </div>
-      <div class="field">
-        <label>Status</label>
-        <select class="sel" [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event); page.set(0)">
-          <option value="">All</option>
-          <option value="active">Active</option>
-          <option value="pending">Invite pending</option>
-          <option value="inactive">Inactive</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>MFA</label>
-        <select class="sel" [ngModel]="fMfa()" (ngModelChange)="fMfa.set($event); page.set(0)">
-          <option value="">Any</option>
-          <option value="on">Enabled</option>
-          <option value="off">Disabled</option>
-        </select>
-      </div>
-    </app-filter-bar>
+    />
 
     <div class="card">
       <div class="scroll-x">
@@ -107,7 +62,76 @@ interface UserRow {
               @if (store.isFull()) {
                 <th style="width:32px"><input type="checkbox" [checked]="allPagedSelected()" (change)="toggleAllPaged()" title="Select page rows" /></th>
               }
-              <th>User ID</th><th>Email</th><th>Org ID</th><th>Sub-Org ID</th><th>Org type</th><th>Plan status</th><th>Role</th><th>Status</th>
+              <th>User ID</th>
+              <th>
+                <span class="th-flt">
+                  <span>Email</span>
+                  <app-col-filter #cfMfa label="Email / MFA" [active]="!!fMfa()" (clear)="fMfa.set(''); page.set(0)">
+                    <button type="button" class="cf-opt" [class.on]="!fMfa()" (click)="fMfa.set(''); page.set(0); cfMfa.close()">Any MFA status</button>
+                    <button type="button" class="cf-opt" [class.on]="fMfa() === 'on'" (click)="fMfa.set('on'); page.set(0); cfMfa.close()">MFA Enabled</button>
+                    <button type="button" class="cf-opt" [class.on]="fMfa() === 'off'" (click)="fMfa.set('off'); page.set(0); cfMfa.close()">MFA Disabled</button>
+                  </app-col-filter>
+                </span>
+              </th>
+              <th>
+                <span class="th-flt">
+                  <span>Org ID</span>
+                  <app-col-filter #cfOrg label="Org ID" [active]="!!fOrg().trim()" (clear)="fOrg.set(''); page.set(0)">
+                    <input class="inp" [ngModel]="fOrg()" (ngModelChange)="fOrg.set($event); page.set(0)" placeholder="4-digit org ID (e.g. 1001)" />
+                  </app-col-filter>
+                </span>
+              </th>
+              <th>
+                <span class="th-flt">
+                  <span>Sub-Org ID</span>
+                  <app-col-filter #cfSub label="Sub-Org ID" [active]="!!fSubOrg().trim()" (clear)="fSubOrg.set(''); page.set(0)">
+                    <input class="inp" [ngModel]="fSubOrg()" (ngModelChange)="fSubOrg.set($event); page.set(0)" placeholder="6-digit sub-org (e.g. 100102)" />
+                  </app-col-filter>
+                </span>
+              </th>
+              <th>
+                <span class="th-flt">
+                  <span>Org type</span>
+                  <app-col-filter #cfKind label="Org type" [active]="!!fKind()" (clear)="fKind.set(''); page.set(0)">
+                    <button type="button" class="cf-opt" [class.on]="!fKind()" (click)="fKind.set(''); page.set(0); cfKind.close()">All types</button>
+                    <button type="button" class="cf-opt" [class.on]="fKind() === 'internal'" (click)="fKind.set('internal'); page.set(0); cfKind.close()">Internal</button>
+                    <button type="button" class="cf-opt" [class.on]="fKind() === 'customer'" (click)="fKind.set('customer'); page.set(0); cfKind.close()">Customer</button>
+                  </app-col-filter>
+                </span>
+              </th>
+              <th>
+                <span class="th-flt">
+                  <span>Plan status</span>
+                  <app-col-filter #cfTier label="Plan status" [active]="!!fTier()" (clear)="fTier.set(''); page.set(0)">
+                    <button type="button" class="cf-opt" [class.on]="!fTier()" (click)="fTier.set(''); page.set(0); cfTier.close()">All tiers</button>
+                    @for (t of ['paid', 'trial', 'free', 'internal']; track t) {
+                      <button type="button" class="cf-opt" [class.on]="fTier() === t" (click)="fTier.set(t); page.set(0); cfTier.close()">{{ t }}</button>
+                    }
+                  </app-col-filter>
+                </span>
+              </th>
+              <th>
+                <span class="th-flt">
+                  <span>Role</span>
+                  <app-col-filter #cfRole label="Role" [active]="!!fRole()" (clear)="fRole.set(''); page.set(0)">
+                    <button type="button" class="cf-opt" [class.on]="!fRole()" (click)="fRole.set(''); page.set(0); cfRole.close()">All roles</button>
+                    @for (r of roles; track r) {
+                      <button type="button" class="cf-opt" [class.on]="fRole() === r" (click)="fRole.set(r); page.set(0); cfRole.close()">{{ roleLabels[r] }}</button>
+                    }
+                  </app-col-filter>
+                </span>
+              </th>
+              <th>
+                <span class="th-flt">
+                  <span>Status</span>
+                  <app-col-filter #cfSt label="Status" [active]="!!fStatus()" (clear)="fStatus.set(''); page.set(0)">
+                    <button type="button" class="cf-opt" [class.on]="!fStatus()" (click)="fStatus.set(''); page.set(0); cfSt.close()">All statuses</button>
+                    <button type="button" class="cf-opt" [class.on]="fStatus() === 'active'" (click)="fStatus.set('active'); page.set(0); cfSt.close()">Active</button>
+                    <button type="button" class="cf-opt" [class.on]="fStatus() === 'pending'" (click)="fStatus.set('pending'); page.set(0); cfSt.close()">Invite pending</button>
+                    <button type="button" class="cf-opt" [class.on]="fStatus() === 'inactive'" (click)="fStatus.set('inactive'); page.set(0); cfSt.close()">Inactive</button>
+                  </app-col-filter>
+                </span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -171,6 +195,7 @@ export class UsersComponent {
   activeViewId = signal<string | null>(null);
 
   fOrg = signal('');
+  fSubOrg = signal('');
   fKind = signal('');
   fTier = signal('');
   fRole = signal('');
@@ -212,6 +237,7 @@ export class UsersComponent {
   readonly filterChips = computed<FilterChip[]>(() => {
     const out: FilterChip[] = [];
     if (this.fOrg().trim()) out.push({ key: 'org', label: `Org: ${this.fOrg().trim()}` });
+    if (this.fSubOrg().trim()) out.push({ key: 'suborg', label: `Sub-Org: ${this.fSubOrg().trim()}` });
     if (this.fKind()) out.push({ key: 'kind', label: `Type: ${this.fKind()}` });
     if (this.fTier()) out.push({ key: 'tier', label: `Plan: ${this.fTier()}` });
     if (this.fRole()) out.push({ key: 'role', label: `Role: ${this.roleLabels[this.fRole() as CustomerRole] || this.fRole()}` });
@@ -224,7 +250,8 @@ export class UsersComponent {
     const has = (v: string, q: string) => !q.trim() || v.toLowerCase().includes(q.trim().toLowerCase());
     const { tokens, text } = this.store.parseQuery(this.q());
     return this.rows().filter((r) => {
-      if (this.fOrg().trim() && !has(r.u.orgId, this.fOrg()) && !has(r.u.subOrgId, this.fOrg())) return false;
+      if (this.fOrg().trim() && !has(r.u.orgId, this.fOrg())) return false;
+      if (this.fSubOrg().trim() && !has(r.u.subOrgId, this.fSubOrg())) return false;
       if (this.fKind() && r.orgKind !== this.fKind()) return false;
       if (this.fTier() && r.tier !== this.fTier()) return false;
       if (this.fRole() && r.u.role !== this.fRole()) return false;
@@ -261,7 +288,7 @@ export class UsersComponent {
   clear(): void {
     this.q.set('');
     this.activeViewId.set(null);
-    for (const s of [this.fOrg, this.fKind, this.fTier, this.fRole, this.fStatus, this.fMfa]) s.set('');
+    for (const s of [this.fOrg, this.fSubOrg, this.fKind, this.fTier, this.fRole, this.fStatus, this.fMfa]) s.set('');
     this.page.set(0);
   }
 
@@ -280,6 +307,7 @@ export class UsersComponent {
 
   removeChip(key: string): void {
     if (key === 'org') this.fOrg.set('');
+    if (key === 'suborg') this.fSubOrg.set('');
     if (key === 'kind') this.fKind.set('');
     if (key === 'tier') this.fTier.set('');
     if (key === 'role') this.fRole.set('');

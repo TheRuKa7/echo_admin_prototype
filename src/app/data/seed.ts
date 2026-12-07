@@ -145,6 +145,7 @@ export function createSeedState(): AdminState {
     {
       id: '1001',
       name: 'Moglix',
+      accessPolicy: 'domain_verified',
       domains: ['moglix.com', 'moglixlabs.com'],
       type: 'customer',
       status: 'active',
@@ -168,7 +169,8 @@ export function createSeedState(): AdminState {
     {
       id: '1002',
       name: 'PI Industries',
-      domains: ['piind.com'],
+      accessPolicy: 'email_only',
+      domains: [],
       type: 'customer',
       status: 'active',
       ssoMode: 'Email + OTP',
@@ -192,6 +194,7 @@ export function createSeedState(): AdminState {
     {
       id: '1003',
       name: 'Cognilix Internal',
+      accessPolicy: 'domain_verified',
       domains: ['cognilix.ai'],
       type: 'internal',
       status: 'active',
@@ -215,10 +218,11 @@ export function createSeedState(): AdminState {
     {
       id: '1004',
       name: 'Acme Logistics',
-      domains: ['acmelogistics.in'],
+      accessPolicy: 'email_only',
+      domains: [],
       type: 'trial',
       status: 'trial',
-      ssoMode: 'Google Workspace',
+      ssoMode: 'Email + OTP',
       planId: 'plan_trial',
       accountOwnerStaffId: 'st_kabir',
       createdAt: addDaysIso(-4),
@@ -238,7 +242,8 @@ export function createSeedState(): AdminState {
     {
       id: '1005',
       name: 'Zenith Pharma',
-      domains: ['zenithpharma.co.in'],
+      accessPolicy: 'email_only',
+      domains: [],
       type: 'customer',
       status: 'suspended',
       ssoMode: 'Email + OTP',
@@ -261,24 +266,26 @@ export function createSeedState(): AdminState {
   ];
 
   // Generate 95 additional customer/trial orgs with 4-digit numeric IDs (1006..1100)
+  const scaleEmailDomains = SCALE_COMPANIES.map((name) => `${name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 14)}.in`);
   const scaleOrgs: Org[] = SCALE_COMPANIES.map((name, idx) => {
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 14);
     const id = String(1006 + idx);
     const planId = PLAN_IDS[idx % PLAN_IDS.length];
     const isTrial = planId === 'plan_trial' || planId === 'plan_pi_uat';
     const expSoon = idx % 9 === 0;
     const lowBal = idx % 7 === 0;
     const susp = idx % 19 === 0;
+    const isDomainVerified = idx % 3 === 0;
     const inc = planId === 'plan_moglix_ent' ? 10000 : planId.startsWith('plan_pi_p') || planId === 'plan_pi_monthly' ? 2000 : planId === 'plan_pi_uat' ? 200 : 100;
     const used = lowBal ? Math.round(inc * 0.88) : Math.round(inc * ((idx % 5) * 0.14 + 0.15));
     const expDays = susp ? -((idx % 5) + 2) : expSoon ? (idx % 5) + 1 : isTrial ? 12 + (idx % 14) : 25 + (idx % 60);
     return {
       id,
       name,
-      domains: [`${slug}.in`],
+      accessPolicy: isDomainVerified ? 'domain_verified' : 'email_only',
+      domains: isDomainVerified ? [scaleEmailDomains[idx]] : [],
       type: isTrial ? 'trial' : 'customer',
       status: susp ? 'suspended' : isTrial ? 'trial' : 'active',
-      ssoMode: idx % 3 === 0 ? 'Microsoft Entra' : idx % 3 === 1 ? 'Google Workspace' : 'Email + OTP',
+      ssoMode: isDomainVerified ? (idx % 6 === 0 ? 'Microsoft Entra' : 'Google Workspace') : 'Email + OTP',
       planId,
       accountOwnerStaffId: STAFF_IDS[idx % STAFF_IDS.length],
       createdAt: addDaysIso(-(20 + (idx % 140))),
@@ -349,7 +356,7 @@ export function createSeedState(): AdminState {
     for (let j = 0; j < 3; j++) {
       const fn = FIRST_NAMES[(i * 3 + j * 5) % FIRST_NAMES.length];
       const ln = LAST_NAMES[(i * 7 + j * 3) % LAST_NAMES.length];
-      const email = `${fn.toLowerCase()}.${ln.toLowerCase()}@${o.domains[0]}`;
+      const email = `${fn.toLowerCase()}.${ln.toLowerCase()}@${scaleEmailDomains[i]}`;
       const subOrgId = hasSecondSub && j === 2 ? `${o.id}02` : `${o.id}01`;
       const seq = hasSecondSub && j === 2 ? 1 : j + 1;
       scaleUsers.push({
@@ -571,7 +578,7 @@ export function createSeedState(): AdminState {
           action: k % 3 === 0 ? (o.status === 'suspended' ? 'org.access.expired' : 'org.access.extended') : k % 3 === 1 ? 'user.reinvite.forced' : 'org.plan.assigned',
           orgId: o.id,
           orgName: o.name,
-          target: k % 3 === 0 ? o.accessValidUntil || '2027-01-31' : o.domains[0],
+          target: k % 3 === 0 ? o.accessValidUntil || '2027-01-31' : o.domains[0] || o.name,
           reason: 'Routine enterprise onboarding & renewal check',
           piiViewed: k % 7 === 0,
           timestamp: iso(300 + k * 95),

@@ -131,13 +131,14 @@ flowchart TB
 
 ### 7.2 Cross-Org Users & Profile Detail (`#/users`, `#/users/:id`)
 - **Scale & Search:** Displays `Indexed: 2,840,920 users · ~4ms` across `305` seeded memberships with 8-digit user IDs (`<6-digit subOrgId><2-digit seq>`, e.g., `10010101`–`11000103`).
-- **Unified Search:** Combines Saved Views (`MFA Disabled`, `Org Admins`, `Invite Pending`), structured query bar (`mfa:off`, `role:org_admin`, `status:pending`, `tier:paid`, `domain:`) and compact `FilterBarComponent` controls (`Org ID` matching org or sub-org ID, `Org type`, `Plan status`, `Role`, `Status`).
+- **Unified Search & Column Filter Icons:** Combines Saved Views (`MFA Disabled`, `Org Admins`, `Invite Pending`), structured query bar (`mfa:off`, `role:org_admin`, `status:pending`, `tier:paid`, `domain:`) and compact per-column funnel filter icons (`<app-col-filter>`) directly on the `Email`, `Org ID`, `Sub-Org ID`, `Org type`, `Plan status`, `Role`, and `Status` table headers.
 - **Multi-Org Membership & Bulk Actions:** Clicking a user opens `/users/:id` showing parent `Org ID`, `Sub-Org ID`, and cross-org memberships sharing that email (e.g., `aarav.bose@partnerops.in` across `1001` / `100103` + `1002` / `100202`). Multi-select Bulk Bar supports `Reset MFA`, `Send re-invite`, `Deactivate`, `Remove from org`, and `Export CSV`.
 
 ### 7.3 Cursor Pagination, Command Palette, Flags, Audit & Responsive Filter Bar
 - **Keyset Cursor Pager (`PagerComponent`):** Replaces naive offset numbering with keyset token display (`cursor: cur_XXXXXX`), `« First`, `‹ Prev`, `Next ›`, and `15 / 25 / 50` row selector.
 - **Power `⌘K` Palette:** Supports `★ Pinned Workspaces`, `>` Quick Actions, `o:` Org search, `u:` User search (displaying ID, full name, email, and org), and live index telemetry.
-- **Compact `FilterBarComponent` & Mobile Sheet:** Replaces stacked Saved View bars, quick-chip rows, and per-column header inputs across `#/orgs`, `#/users`, and `#/audit` with one compact bar (`Views ▾`, `Search`, `Filters (N)` popover / `<= 640px` bottom sheet, `Sort`) plus removable active chips and `Clear all`.
+- **Compact `FilterBarComponent` & `ColumnFilterComponent` Icons:** Keeps `#/orgs` and `#/users` top bars lightweight (`Views ▾`, `Search`, `Sort`, active removable chips) while placing compact SVG funnel filter icons (`<app-col-filter>`) directly in table column headers with viewport-clamped popovers (`#` Audit keeps `FilterBarComponent`).
+- **Email-Only Default Auth & Domain Verification Guard:** New organizations default to `accessPolicy: 'email_only'` (`Email + OTP`, `domains: []`) so invited user emails work without granting risky domain-wide access. Opting into `domain_verified` (Google Workspace / Microsoft Entra) validates corporate domains and blocks consumer/public domains (`gmail.com`, `outlook.com`, etc. via `isPublicEmailDomain()`).
 - **Responsive Breakpoints (`1280px` -> `390px`):** Off-canvas hamburger sidebar below `1024px`; `2-col` KPI grids, stacked headers, sticky first table columns, and full-width drawers/modals below `768px`; `1-col` KPI grids at `<= 420px`.
 - **Segment-Based Feature Flags (`#/flags`):** Supports `All orgs`, `By segments` (`Paid`, `Trial`, `Free`, `Internal`, `Expiring <= 7d`, `Low balance`), or `Specific orgs` include/exclude lists with a real-time **Estimated Reach** counter (`~N orgs (X%)`).
 - **Partitioned Audit Log (`#/audit`):** Filters via compact popover across time windows (`24h`, `7d`, `30d`, `All`), Categories, Org picker, `PII viewed only`, and CSV export.
@@ -156,8 +157,8 @@ flowchart TB
 - `Overview`, `Org -> Overview`, and `#/billing` accurately compute and render per-org and Portfolio ROI (`%` and INR margin).
 - Plans edit `seatLimit` + enterprise features; `Org -> Plan & credits` manages seat bars, add-ons, and overrides via Change Requests.
 - `Org -> Users` supports `+ Add user` (blocked at seat limit) and `Remove from org` (blocked on last active `org_admin`).
-- `+ New organization` generates a 4-digit numeric org ID (`1000`–`9999`), creates a default 6-digit sub-org (`xxxx01`) and an initial 8-digit admin user (`xxxx0101`), validates domain/slug/`externalId`, and copies valid `POST /api/admin/orgs` JSON.
-- `Orgs`, `Users`, and `Audit` share compact `FilterBarComponent`, and the full app adapts cleanly at `1280x720`, `768x1024`, and `390x844` with zero horizontal page overflow.
+- `+ New organization` defaults to `Invited emails only` (`email_only`) with no domain required, blocks public domains when `Verified org domain` is chosen, generates a 4-digit numeric org ID (`1000`–`9999`), creates a default 6-digit sub-org (`xxxx01`) and an initial 8-digit admin user (`xxxx0101`), validates domain/slug/`externalId`, and copies valid `POST /api/admin/orgs` JSON.
+- `Orgs` and `Users` filter directly via compact funnel icons on table column headers (with removable chips), `Audit` shares `FilterBarComponent`, and the full app adapts cleanly at `1280x720`, `768x1024`, and `390x844` with zero horizontal page overflow.
 
 ---
 

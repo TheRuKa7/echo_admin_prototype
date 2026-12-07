@@ -29,6 +29,7 @@ export type AdminPermission =
 
 export type OrgType = 'customer' | 'internal' | 'trial';
 export type OrgStatus = 'active' | 'trial' | 'suspended' | 'closed';
+export type OrgAccessPolicy = 'email_only' | 'domain_verified';
 export type OnExpiryAction = 'block_dial' | 'suspend_workspace' | 'auto_renew';
 export type CreditExpiryRule = 'end_of_period' | 'rollover_30d' | 'never';
 
@@ -56,6 +57,7 @@ export interface Org {
   name: string;
   slug?: string;
   externalId?: string;
+  accessPolicy: OrgAccessPolicy;
   domains: string[];
   type: OrgType;
   status: OrgStatus;

@@ -1,7 +1,7 @@
 import { Component, HostListener, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { CustomerRole, CustomerUser, OnExpiryAction, Org, RetentionPolicy } from '../data/models';
+import { CustomerRole, CustomerUser, OnExpiryAction, Org, OrgAccessPolicy, RetentionPolicy } from '../data/models';
 import { MockStoreService } from '../data/mock-store.service';
 import { ANALYSIS_INR_PER_CALL, CUSTOMER_ROLE_LABELS, ENGINE_PRESET_LABELS, ENGINE_RATE_INR_PER_MIN, TELCO_RATE_INR_PER_MIN, addDaysIso } from '../data/seed';
 import { PagerComponent } from '../shared/pager.component';
@@ -22,8 +22,9 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             <span class="st"><span class="dot" [class.dot-green]="o.status === 'active'" [class.dot-amber]="o.status === 'trial'" [class.dot-red]="o.status === 'suspended' || o.status === 'closed'"></span>{{ o.status }}</span>
             <span class="pill" [class.pill-indigo]="o.type === 'internal'">{{ o.type }}</span>
             <span class="pill">{{ store.orgTier(o) }}</span>
+            <span class="pill">{{ o.accessPolicy === 'domain_verified' ? 'Domain SSO' : 'Email-only' }}</span>
           </div>
-          <p>{{ o.name }} · {{ o.domains.join(', ') }}</p>
+          <p>{{ o.name }} · {{ o.accessPolicy === 'domain_verified' && o.domains.length ? o.domains.join(', ') : 'Invited emails only' }}</p>
         </div>
         @if (store.isFull()) {
           <div class="head-actions">
@@ -132,17 +133,24 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
             }
           </div>
           @if (!editing()) {
+            <div class="kv"><span>Access policy</span><b>{{ o.accessPolicy === 'domain_verified' ? 'Verified org domains' : 'Invited emails only' }}</b></div>
             <div class="kv"><span>Login mode</span><b>{{ o.ssoMode }}</b></div>
             <div class="kv"><span>Account owner</span><span class="mono">{{ store.staffEmail(o.accountOwnerStaffId) }}</span></div>
-            <div class="kv"><span>Domains</span><span class="mono">{{ o.domains.join(', ') }}</span></div>
+            <div class="kv"><span>Domains</span><span class="mono">{{ o.accessPolicy === 'domain_verified' && o.domains.length ? o.domains.join(', ') : 'None — email-only access' }}</span></div>
             <div class="kv"><span>Status</span><span>{{ o.status }}</span></div>
           } @else {
             <div class="grid-2" style="gap:10px">
+              <div class="field"><label>Access policy</label>
+                <select class="sel" [ngModel]="editAccessPolicy" (ngModelChange)="onEditPolicyChange($event)">
+                  <option value="email_only">Invited emails only (safer default)</option>
+                  <option value="domain_verified">Verified org domains (domain-wide)</option>
+                </select>
+              </div>
               <div class="field"><label>Login mode</label>
                 <select class="sel" [(ngModel)]="editSso">
+                  <option value="Email + OTP">Email + OTP</option>
                   <option value="Google Workspace">Google Workspace</option>
                   <option value="Microsoft Entra">Microsoft Entra</option>
-                  <option value="Email + OTP">Email + OTP</option>
                 </select>
               </div>
               <div class="field"><label>Account owner</label>
@@ -151,7 +159,13 @@ type OrgTab = 'overview' | 'users' | 'credits' | 'billing' | 'retention' | 'agen
                 </select>
               </div>
             </div>
-            <div class="field"><label>Domains (comma separated)</label><input class="inp" [(ngModel)]="editDomains" /></div>
+            @if (editAccessPolicy === 'domain_verified') {
+              <div class="field">
+                <label>Verified corporate domains (comma separated)</label>
+                <input class="inp" [(ngModel)]="editDomains" placeholder="e.g. moglix.com" />
+                <small>Public email domains (gmail.com, outlook.com) are blocked.</small>
+              </div>
+            }
             <div class="field"><label>Reason</label><input class="inp" [(ngModel)]="editReason" placeholder="Why this change" /></div>
             @if (store.isFull() && !store.isSuperAdmin()) { <div class="callout"><span>Saving sends this change to a super admin for confirmation.</span></div> }
             <div style="display:flex; gap:8px; justify-content:flex-end">
@@ -872,8 +886,9 @@ export class OrgDetailComponent {
   draftSeatOverride: number | null = null;
   addonReason = '';
 
+  editAccessPolicy: OrgAccessPolicy = 'email_only';
   editDomains = '';
-  editSso: Org['ssoMode'] = 'Google Workspace';
+  editSso: Org['ssoMode'] = 'Email + OTP';
   editOwner = 'st_rushil';
   mPlanId = '';
   mEffective: 'now' | 'next_period' = 'now';
@@ -930,6 +945,7 @@ export class OrgDetailComponent {
       this.userMenuId.set(null);
       const o = this.store.state().orgs.find((x) => x.id === id);
       if (o) {
+        this.editAccessPolicy = o.accessPolicy;
         this.editDomains = o.domains.join(', ');
         this.editSso = o.ssoMode;
         this.editOwner = o.accountOwnerStaffId;
@@ -1113,7 +1129,18 @@ export class OrgDetailComponent {
     else this.openSessionModal();
   }
 
+  onEditPolicyChange(policy: OrgAccessPolicy): void {
+    this.editAccessPolicy = policy;
+    if (policy === 'email_only') {
+      this.editDomains = '';
+      if (this.editSso !== 'Email + OTP') this.editSso = 'Email + OTP';
+    } else if (this.editSso === 'Email + OTP') {
+      this.editSso = 'Google Workspace';
+    }
+  }
+
   startEdit(o: Org): void {
+    this.editAccessPolicy = o.accessPolicy;
     this.editDomains = o.domains.join(', ');
     this.editSso = o.ssoMode;
     this.editOwner = o.accountOwnerStaffId;
@@ -1137,7 +1164,12 @@ export class OrgDetailComponent {
   saveOrgSettings(o: Org): void {
     this.store.updateOrgSettings(
       o.id,
-      { domains: this.editDomains.split(',').map((s) => s.trim()).filter(Boolean), ssoMode: this.editSso, accountOwnerStaffId: this.editOwner },
+      {
+        accessPolicy: this.editAccessPolicy,
+        domains: this.editAccessPolicy === 'domain_verified' ? this.editDomains.split(',').map((s) => s.trim()).filter(Boolean) : [],
+        ssoMode: this.editSso,
+        accountOwnerStaffId: this.editOwner,
+      },
       this.editReason
     );
     this.editing.set(false);

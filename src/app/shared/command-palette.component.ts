@@ -41,7 +41,7 @@ import { MockStoreService } from '../data/mock-store.service';
                   <div>
                     <span style="color:var(--warn); margin-right:6px">★</span>
                     <b class="mono">{{ o.id }}</b>
-                    <span class="muted" style="margin-left:8px; font-size:12px">{{ o.name }} · {{ o.domains[0] }}</span>
+                    <span class="muted" style="margin-left:8px; font-size:12px">{{ o.name }} · {{ o.domains[0] || 'Email-only' }}</span>
                   </div>
                   <span class="pill" style="font-size:10.5px">{{ store.planName(o.planId) }}</span>
                 </button>
@@ -67,7 +67,7 @@ import { MockStoreService } from '../data/mock-store.service';
                 <button type="button" class="cmdk-row" (click)="go('/orgs/' + o.id)">
                   <div>
                     <b class="mono">{{ o.id }}</b>
-                    <span class="muted" style="margin-left:8px; font-size:12px">{{ o.name }} · {{ o.domains[0] }}</span>
+                    <span class="muted" style="margin-left:8px; font-size:12px">{{ o.name }} · {{ o.domains[0] || 'Email-only' }}</span>
                   </div>
                   <span class="pill" style="font-size:10.5px">{{ store.planName(o.planId) }}</span>
                 </button>
